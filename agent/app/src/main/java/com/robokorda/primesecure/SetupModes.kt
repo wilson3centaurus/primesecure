@@ -17,6 +17,26 @@ internal enum class SetupMode(val wire: String, val label: String, val descripti
     }
 }
 
+/**
+ * How the policy engine treats this PrimeBook.
+ * - Private: nothing blocked, stock apps kept, Settings and reset allowed.
+ * - Locked (unassigned, or skipped and not yet registered): only PrimeSecure visible, Settings
+ *   hidden, USB transfer, Bluetooth and Settings reset blocked.
+ * - Otherwise the school policy applies unchanged.
+ */
+internal enum class OwnershipPolicy {
+    SCHOOL, PRIVATE, LOCKED;
+
+    companion object {
+        fun of(mode: SetupMode, assignmentStatus: String, skipPending: Boolean): OwnershipPolicy = when {
+            skipPending -> LOCKED
+            mode == SetupMode.PRIVATE -> PRIVATE
+            assignmentStatus == "unassigned" -> LOCKED
+            else -> SCHOOL
+        }
+    }
+}
+
 /** Mirrors device-setup's validation so the PrimeBook can explain mistakes before sending. */
 internal object SetupOwnerRules {
     private val idNumber = Regex("^[A-Z0-9-]{5,20}$")

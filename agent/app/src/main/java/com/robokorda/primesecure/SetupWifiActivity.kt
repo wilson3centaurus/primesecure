@@ -56,7 +56,12 @@ class SetupWifiActivity : Activity() {
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) SetupGatePolicy.configureLikeRequiredNotice(this) }
     @Deprecated("Return only to the PrimeSecure setup gate")
-    override fun onBackPressed() { startActivity(Intent(this, SetupGateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
+    override fun onBackPressed() {
+        if (returnHome) { finish(); return }
+        startActivity(Intent(this, SetupGateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish()
+    }
+    /** Opened from the unassigned PrimeBook screen: Back and Done return there instead of continuing setup. */
+    private val returnHome get() = intent.getBooleanExtra(EXTRA_RETURN_HOME, false)
 
     private fun render() {
         val body = FirstBootUi.centered(this, 760).apply { gravity = Gravity.CENTER_HORIZONTAL }
@@ -71,8 +76,9 @@ class SetupWifiActivity : Activity() {
         body.addView(FirstBootUi.space(this, 8))
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         actions.addView(FirstBootUi.button(this, "Back", true) { onBackPressed() }, LinearLayout.LayoutParams(dp(210), dp(52)).apply { rightMargin = dp(12) })
-        next = FirstBootUi.button(this, "Next  →") {
-            if (online()) { startActivity(Intent(this, DeviceSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
+        next = FirstBootUi.button(this, if (returnHome) "Done" else "Next  →") {
+            if (online() && returnHome) finish()
+            else if (online()) { startActivity(Intent(this, DeviceSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
             else Toast.makeText(this, "Connect to Wi-Fi before continuing.", Toast.LENGTH_LONG).show()
         }
         actions.addView(next, LinearLayout.LayoutParams(dp(210), dp(52))); body.addView(actions)
@@ -239,4 +245,6 @@ class SetupWifiActivity : Activity() {
     }
 
     private fun dp(value: Int) = FirstBootUi.dp(this, value)
+
+    companion object { const val EXTRA_RETURN_HOME = "return_home" }
 }
