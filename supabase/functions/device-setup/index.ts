@@ -26,6 +26,27 @@ async function digest(value:string){
 function legacyCode(){const n=crypto.getRandomValues(new Uint32Array(1))[0]%1_000_000;return n.toString().padStart(6,"0")}
 function formLabel(value:unknown){const n=Number(value);return Number.isInteger(n)&&n>=1&&n<=6?`Form ${n}`:null}
 
+// Setup modes. Agents before the mode screen send no setup_mode and are Student.
+const MODES=new Set(["student","private","staff"]);
+const ID_NUMBER=/^[A-Z0-9-]{5,20}$/;
+function requestedMode(body:Record<string,unknown>){
+  const mode=clean(body.setup_mode,16)?.toLowerCase()??"student";
+  return MODES.has(mode)?mode:null;
+}
+// Codes without a purpose row predate setup modes and are Student codes.
+async function codePurpose(codeId:string){
+  const {data,error}=await security.from("setup_code_purposes").select("purpose").eq("setup_code_id",codeId).maybeSingle();
+  if(error)throw error;
+  return (data?.purpose as string|undefined)??"student";
+}
+// Devices without a profile row are legacy, assigned Student devices.
+async function deviceProfile(deviceId:string){
+  const {data,error}=await security.from("device_profiles").select("ownership_mode,assignment_status").eq("device_id",deviceId).maybeSingle();
+  if(error)throw error;
+  return data?{ownership_mode:data.ownership_mode as string,assignment_status:data.assignment_status as string,stored:true}
+    :{ownership_mode:"student",assignment_status:"assigned",stored:false};
+}
+
 async function schoolName(schoolId:string){
   const {data}=await admin.from("schools").select("name").eq("id",schoolId).maybeSingle();
   return data?.name??"Assigned school";
@@ -79,11 +100,17 @@ async function recordSetupEvent(
   }catch(error){console.error("setup event write failed",error);return null}
 }
 
-async function sessionPayload(session:{id:string;school_id:string;device_id:string|null;hardware_id:string},device?:Record<string,unknown>|null){
+async function sessionPayload(session:{id:string;school_id:string;device_id:string|null;hardware_id:string},device?:Record<string,unknown>|null,mode="student"){
   const assigned=device??(session.device_id?(await admin.from("devices").select("id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at").eq("id",session.device_id).maybeSingle()).data:null);
+  const profile=assigned?.id?await deviceProfile(String(assigned.id)):null;
   return {
     session_id:session.id,
-    assignment_state:assigned?.student_name?"assigned":"unassigned",
+    // "assigned" = setup already finished for this device. Staff and unassigned devices
+    // have no student name but do have a profile row.
+    assignment_state:assigned&&(assigned.student_name||profile?.stored)?"assigned":"unassigned",
+    setup_mode:mode,
+    ownership_mode:profile?.ownership_mode??mode,
+    assignment_status:profile?.assignment_status??null,
     school_name:await schoolName(session.school_id),
     student_name:assigned?.student_name??null,
     assignment_date:assigned?.created_at??null,
@@ -102,6 +129,7 @@ async function sessionPayload(session:{id:string;school_id:string;device_id:stri
 async function activateVerifiedSession(
   session:{id:string;setup_code_id:string;school_id:string;device_id:string|null;hardware_id:string},
   device:Record<string,any>,
+  mode="student",
 ){
   const {data:token,error:tokenError}=await admin.rpc("gen_enroll_token");
   if(tokenError||!token)throw new Error("token_create_failed");
@@ -110,7 +138,7 @@ async function activateVerifiedSession(
   if(updateError)throw updateError;
   await admin.from("first_boot_sessions").update({device_id:device.id,status:"activated"}).eq("id",session.id);
   await admin.from("school_setup_codes").update({used_at:new Date().toISOString()}).eq("id",session.setup_code_id);
-  return {...await sessionPayload(session,device),enroll_token:token,enroll_token_expires_at:expires};
+  return {...await sessionPayload(session,device,mode),enroll_token:token,enroll_token_expires_at:expires};
 }
 
 async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHash:string){
@@ -120,17 +148,22 @@ async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHas
   if(!setupCode||!SIX.test(setupCode))return reply(400,{error:"invalid_setup_code"});
   if(prime&&prime.length<3)return reply(400,{error:"invalid_prime_id"});
   if(!hardware||hardware==="IDENTITY PENDING")return reply(400,{error:"identity_unavailable"});
+  const mode=requestedMode(body);if(!mode)return reply(400,{error:"invalid_setup_mode"});
+  const chosenSchool=clean(body.school_id,36);
+  if(chosenSchool&&!UUID.test(chosenSchool))return reply(400,{error:"invalid_school"});
 
   const {data:existing}=await admin.from("first_boot_sessions")
     .select("id,setup_code_id,school_id,device_id,hardware_id,expires_at").eq("request_secret_hash",secretHash)
     .gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(existing){
-    const payload=await sessionPayload(existing);
+    let purpose;try{purpose=await codePurpose(existing.setup_code_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+    if(purpose!==mode)return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
+    const payload=await sessionPayload(existing,null,mode);
     if(existing.device_id&&payload.assignment_state==="assigned"){
       const {data:device}=await admin.from("devices").select("id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at").eq("id",existing.device_id).maybeSingle();
       if(device){try{
         await recordSetupEvent(req,secretHash,body,"code_verified","info","existing_assignment",existing.school_id,device);
-        return reply(200,await activateVerifiedSession(existing,device));
+        return reply(200,await activateVerifiedSession(existing,device,mode));
       }catch{return reply(500,{error:"token_create_failed"})}}
     }
     await recordSetupEvent(req,secretHash,body,"code_verified","info","existing_session",existing.school_id,null);
@@ -148,6 +181,16 @@ async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHas
     await recordSetupEvent(req,secretHash,body,"code_failed","warning","code_in_use",code.school_id);
     return reply(409,{error:"setup_code_in_use"});
   }
+  // A code unlocks one setup type: a Student code can never set up a Private device.
+  let purpose;try{purpose=await codePurpose(code.id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+  if(purpose!==mode){
+    await recordSetupEvent(req,secretHash,body,"code_failed","warning","purpose_mismatch",code.school_id);
+    return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
+  }
+  if(mode==="student"&&chosenSchool&&chosenSchool!==code.school_id){
+    await recordSetupEvent(req,secretHash,body,"code_failed","warning","school_mismatch",code.school_id);
+    return reply(409,{error:"school_mismatch"});
+  }
 
   const {error:claimError}=await admin.from("school_setup_codes").update({claimed_secret_hash:secretHash,claimed_at:new Date().toISOString()}).eq("id",code.id);
   if(claimError)return reply(500,{error:"setup_code_claim_failed"});
@@ -156,13 +199,21 @@ async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHas
     await recordSetupEvent(req,secretHash,body,"code_failed","urgent","assigned_other_school",device.school_id,device);
     return reply(409,{error:"device_assigned_other_school"});
   }
+  if(device){
+    // Changing a device's ownership mode is a dashboard action, never a re-setup.
+    let profile;try{profile=await deviceProfile(device.id)}catch{return reply(500,{error:"device_lookup_failed"})}
+    if(profile.ownership_mode!==mode){
+      await recordSetupEvent(req,secretHash,body,"code_failed","urgent","device_mode_mismatch",device.school_id,device);
+      return reply(409,{error:"device_mode_mismatch",ownership_mode:profile.ownership_mode});
+    }
+  }
   const row={request_secret_hash:secretHash,setup_code_id:code.id,school_id:code.school_id,device_id:device?.id??null,
     hardware_id:hardware,serial,prime_id:prime,android_id:clean(body.android_id,200),model:clean(body.model,200),status:device?"assigned":"verified"};
   const {data:session,error}=await admin.from("first_boot_sessions").insert(row).select("id,setup_code_id,school_id,device_id,hardware_id").single();
   if(error)return reply(500,{error:"session_create_failed"});
   await recordSetupEvent(req,secretHash,body,"code_verified","info",device?"known_device":"new_device",code.school_id,device??null);
-  if(device){try{return reply(200,await activateVerifiedSession(session,device))}catch{return reply(500,{error:"token_create_failed"})}}
-  return reply(200,await sessionPayload(session,device));
+  if(device){try{return reply(200,await activateVerifiedSession(session,device,mode))}catch{return reply(500,{error:"token_create_failed"})}}
+  return reply(200,await sessionPayload(session,device,mode));
 }
 
 async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,assign:boolean){
@@ -171,25 +222,54 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
     .select("id,setup_code_id,school_id,device_id,hardware_id,serial,prime_id,android_id,model,status,expires_at")
     .eq("id",id).eq("request_secret_hash",secretHash).gt("expires_at",new Date().toISOString()).maybeSingle();
   if(error)return reply(500,{error:"session_lookup_failed"});if(!session)return reply(404,{error:"unknown_session"});
+  const mode=requestedMode(body);if(!mode)return reply(400,{error:"invalid_setup_mode"});
+  let purpose;try{purpose=await codePurpose(session.setup_code_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+  if(purpose!==mode)return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
   let deviceId=session.device_id as string|null;
   let student:string|null=null;
   if(assign){
-    student=clean(body.student_name,160);if(!student||student.length<2)return reply(400,{error:"invalid_student_name"});
-    const form=Number(body.class_form),section=clean(body.class_section,4)?.toUpperCase()??null;
-    if(!Number.isInteger(form)||form<1||form>6||!section||!SECTION.test(section))return reply(400,{error:"invalid_student_class"});
     if(deviceId)return reply(409,{error:"already_assigned"});
+    // Student with a name and class (the original flow); Student with unassigned:true
+    // (factory finish, enrolled later from the dashboard); Private with owner details;
+    // Staff with no person at all.
+    const unassigned=mode==="student"&&body.unassigned===true;
+    const named=mode==="student"&&!unassigned;
+    let form=0,section:string|null=null;
+    let owner:{owner_name:string;id_number:string;phone_e164:string}|null=null;
+    if(named){
+      student=clean(body.student_name,160);if(!student||student.length<2)return reply(400,{error:"invalid_student_name"});
+      form=Number(body.class_form);section=clean(body.class_section,4)?.toUpperCase()??null;
+      if(!Number.isInteger(form)||form<1||form>6||!section||!SECTION.test(section))return reply(400,{error:"invalid_student_class"});
+    }else if(mode==="private"){
+      const ownerName=clean(body.owner_name,160);
+      const idNumber=clean(body.owner_id_number,40)?.toUpperCase().replace(/\s+/g,"")??null;
+      const phone=clean(body.owner_phone,16);
+      if(!ownerName||ownerName.length<2)return reply(400,{error:"invalid_owner_name"});
+      if(!idNumber||!ID_NUMBER.test(idNumber))return reply(400,{error:"invalid_owner_id_number"});
+      if(!phone||!PHONE.test(phone))return reply(400,{error:"invalid_phone"});
+      owner={owner_name:ownerName,id_number:idNumber,phone_e164:phone};student=ownerName;
+    }
     let existing;try{existing=await lookupDevice(session.serial,session.prime_id)}catch{return reply(500,{error:"device_lookup_failed"})}
     if(existing){
       if(existing.school_id!==session.school_id)return reply(409,{error:"device_assigned_other_school"});
       deviceId=existing.id;student=existing.student_name;
-      await admin.from("devices").update({class_form:form,class_section:section,form_level:formLabel(form),class_name:section}).eq("id",deviceId);
+      if(named)await admin.from("devices").update({class_form:form,class_section:section,form_level:formLabel(form),class_name:section}).eq("id",deviceId);
     }else{
-      const {data:created,error:createError}=await admin.from("devices").insert({school_id:session.school_id,student_name:student,
-        class_form:form,class_section:section,form_level:formLabel(form),class_name:section,
+      const person=named?{student_name:student,class_form:form,class_section:section,form_level:formLabel(form),class_name:section}
+        :{student_name:owner?.owner_name??null};
+      const {data:created,error:createError}=await admin.from("devices").insert({school_id:session.school_id,...person,
         model:session.model,serial:session.serial,android_id:session.android_id,prime_id:session.prime_id}).select("id,student_name").single();
-      if(createError)return reply(500,{error:"device_create_failed"});deviceId=created.id;
+      if(createError)return reply(500,{error:"device_create_failed"});deviceId=created.id;student=created.student_name;
+      const now=new Date().toISOString();
+      const {error:profileError}=await security.from("device_profiles").upsert({device_id:deviceId,ownership_mode:mode,
+        assignment_status:unassigned?"unassigned":"assigned",updated_at:now});
+      if(profileError)return reply(500,{error:"profile_save_failed"});
     }
-    await admin.from("first_boot_sessions").update({class_form:form,class_section:section}).eq("id",session.id);
+    if(owner){
+      const {error:ownerError}=await security.from("private_owners").upsert({device_id:deviceId,...owner,updated_at:new Date().toISOString()});
+      if(ownerError)return reply(500,{error:"owner_save_failed"});
+    }
+    if(named)await admin.from("first_boot_sessions").update({class_form:form,class_section:section}).eq("id",session.id);
   }
   if(!deviceId)return reply(409,{error:"assignment_required"});
   const {data:device}=await admin.from("devices").select("id,student_name,status").eq("id",deviceId).eq("school_id",session.school_id).maybeSingle();
@@ -202,7 +282,20 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
   if(updateError)return reply(500,{error:"token_save_failed"});
   await admin.from("first_boot_sessions").update({device_id:deviceId,student_name:student??device.student_name,status:"activated"}).eq("id",session.id);
   await admin.from("school_setup_codes").update({used_at:new Date().toISOString()}).eq("id",session.setup_code_id).eq("claimed_secret_hash",secretHash);
-  return reply(200,{device_id:deviceId,student_name:student??device.student_name,enroll_token:token,expires_at:expires});
+  let profile;try{profile=await deviceProfile(deviceId)}catch{return reply(500,{error:"device_lookup_failed"})}
+  return reply(200,{device_id:deviceId,student_name:student??device.student_name,enroll_token:token,expires_at:expires,
+    ownership_mode:profile.ownership_mode,assignment_status:profile.assignment_status});
+}
+
+// Schools for the Student mode dropdown. RoboKorda system schools are excluded.
+async function listSchools(){
+  const [{data:schools,error},{data:system,error:systemError}]=await Promise.all([
+    admin.from("schools").select("id,name").order("name"),
+    security.from("system_schools").select("school_id"),
+  ]);
+  if(error||systemError)return reply(500,{error:"school_list_failed"});
+  const hidden=new Set((system??[]).map((row:{school_id:string})=>row.school_id));
+  return reply(200,{schools:(schools??[]).filter((s:{id:string})=>!hidden.has(s.id))});
 }
 
 Deno.serve(async(req)=>{
@@ -224,6 +317,7 @@ Deno.serve(async(req)=>{
     if(!result)return reply(503,{error:"setup_event_unavailable"});
     return reply(201,{ok:true,...result});
   }
+  if(action==="list_schools")return listSchools();
   if(action==="verify_code")return verifyFirstBoot(req,body,secretHash);
   if(action==="assign")return finishFirstBoot(body,secretHash,true);
   if(action==="activate")return finishFirstBoot(body,secretHash,false);
