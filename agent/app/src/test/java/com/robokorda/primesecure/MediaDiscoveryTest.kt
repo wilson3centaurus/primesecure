@@ -31,6 +31,9 @@ class MediaDiscoveryTest {
         assertTrue(result.truncated)
     }
     @Test fun linksCannotEscapeTheSharedRoot() {
+        // File.canonicalFile does not resolve symbolic links on Windows, so the guard can only be
+        // exercised where it runs: Linux/Android.
+        org.junit.Assume.assumeFalse(System.getProperty("os.name").startsWith("Windows"))
         val root=temporary.newFolder();val outside=temporary.newFolder();put(outside,"secret.mp3")
         try { java.nio.file.Files.createSymbolicLink(File(root,"linked").toPath(),outside.toPath()) }
         catch(_:java.nio.file.FileSystemException) { return } // Windows may deny symlink creation.

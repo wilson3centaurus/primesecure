@@ -90,6 +90,7 @@ class BootRecoveryReceiver:BroadcastReceiver() {
                 runCatching { AppSafety.restoreEssentialApps(context) }
                 runCatching { DeviceSafety.restoreJournal(context) }
                 BootRecovery.start(context)
+                runCatching { OfflineUnlock.postNotice(context) }
             } finally { pending.finish() }
         }
     }
@@ -142,6 +143,7 @@ class BootRecoveryService:Service() {
                                 val password=payload.getString("password");require(password.length in 6..64)
                                 check(java.time.Instant.parse(payload.getString("expires_at")).toEpochMilli()>System.currentTimeMillis()) { "Password reset expired" }
                                 val token=Base64.decode(data.getString("token"),Base64.NO_WRAP)
+                                PasswordChangeGuard.expect(this@BootRecoveryService)
                                 check(AdminReceiver.dpm(this@BootRecoveryService).resetPasswordWithToken(AdminReceiver.component(this@BootRecoveryService),password,token,0)) { "Android rejected password recovery" }
                             } catch(e:Exception) { failure=e.message?.take(300) ?: "Recovery failed" }
                             rpc(data,"device_recovery_ack",JSONObject(args.toString()).put("p_command_id",command.getString("id")).put("p_status",if(failure==null)"succeeded" else "failed").put("p_error",failure ?: ""))

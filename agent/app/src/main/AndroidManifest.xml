@@ -163,12 +163,16 @@
         <service android:name=".RemoteScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <activity android:name=".HubActivity" android:exported="true" android:launchMode="singleTask"
             android:resizeableActivity="false" android:supportsPictureInPicture="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
+        <!-- App-drawer icon for the hub. A separate alias so Private PrimeBooks can hide the
+             icon (PrimeSecureIcon) while the hub itself stays startable by the agent. -->
+        <activity-alias android:name=".HubLauncher" android:targetActivity=".HubActivity"
+            android:exported="true" android:enabled="true" android:label="PrimeSecure">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <!-- Keep other Startup initializers; use Application's on-demand WorkManager configuration. -->
         <provider android:name="androidx.startup.InitializationProvider"
@@ -251,6 +255,9 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Device management: keeps the school's MDM connection open to receive commands" />
         </service>
+        <activity android:name=".OfflineUnlockActivity" android:exported="false" android:directBootAware="true"
+            android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
         <service android:name=".BootRecoveryService" android:exported="false" android:directBootAware="true" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Offline app visibility repair and authorized school recovery before first device unlock" />
         </service>

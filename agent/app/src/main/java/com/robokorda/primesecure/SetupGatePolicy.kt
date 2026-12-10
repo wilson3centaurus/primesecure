@@ -58,7 +58,12 @@ internal object SetupGatePolicy {
     fun offlineTestComplete(context: Context): Boolean =
         BuildConfig.FIRST_BOOT_TEST_MODE && FirstBootTestStore(context).deviceSetupComplete
 
-    fun setupComplete(context: Context): Boolean = AgentStore(context).isEnrolled || offlineTestComplete(context)
+    /**
+     * Setup is over once enrolled, or after an offline technician skip: the PrimeBook then waits
+     * on the unassigned screen (OwnershipPolicy.LOCKED) until SkipRegistrationWorker registers it.
+     */
+    fun setupComplete(context: Context): Boolean =
+        AgentStore(context).isEnrolled || offlineTestComplete(context) || DeviceOwnershipStore(context).skipPending
 
     fun applyOfflineBaseline(context: Context) {
         ensurePrimeOsFullscreen(context)
@@ -155,7 +160,7 @@ internal object SetupGatePolicy {
     }
 
     fun completeSetup(activity: Activity) {
-        if (offlineTestComplete(activity)) {
+        if (offlineTestComplete(activity) || (DeviceOwnershipStore(activity).skipPending && !AgentStore(activity).isEnrolled)) {
             releaseToPrimeOs(activity)
             return
         }

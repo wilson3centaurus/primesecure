@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -18,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -27,6 +29,71 @@ class AppInstaller(private val context: Context, private val store: AgentStore) 
     private val pm = context.packageManager
     private val dpm = AdminReceiver.dpm(context)
     private val admin = AdminReceiver.component(context)
+
+    /** Installs an AVB-protected factory payload without downloading a duplicate. */
+    suspend fun installFactory(item: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        require(item.optString("kind") == "app" && (item.optBoolean("factory_autoinstall") || item.optBoolean("preinstall"))) {
+            "Factory app is not approved for automatic installation"
+        }
+        val archive = FactoryPreload.file(item) ?: throw IllegalArgumentException("Factory app is missing")
+        val expectedSize = item.optLong("size", -1)
+        require(expectedSize >= 0 && archive.length() == expectedSize) { "Factory app size mismatch" }
+        item.stringOrNull("sha256")?.let { expected ->
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            archive.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) { currentCoroutineContext().ensureActive(); val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+            }
+            require(digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, true)) { "Factory app hash mismatch" }
+        }
+        val extracted = File(context.cacheDir, "factory-install-${UUID.randomUUID()}")
+        try {
+            val isSet = PsApkArchive.isSet(item.optString("factory_path"))
+            val coroutine = currentCoroutineContext()
+            val members = if (isSet) PsApkArchive.extract(archive, extracted) { coroutine.ensureActive() }
+                .map { ApkSetInspector.inspect(it, Build.VERSION.SDK_INT) }
+            else listOf(ApkSetInspector.inspect(archive, Build.VERSION.SDK_INT))
+            val plan = if (isSet) ApkSetPlan.create(members, Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList())
+                else ApkSetPlan.single(members.single(), Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList())
+            val base = members.single { it.splitName == null }
+            require(base.packageName == item.getString("package_name")) { "Factory app package mismatch" }
+            require(base.packageName != context.packageName) { "PrimeSecure updates use the agent release channel" }
+            installFiles(plan, base.packageName)
+            verifyInstalledFactoryApp(base)
+            FactoryPreload.recordImported(context, base.packageName)
+            val sourceDeleted = FactoryPreload.deleteImportedAppSource(item)
+            JSONObject().put("package", base.packageName)
+                .put("version", base.versionName ?: JSONObject.NULL)
+                .put("source_deleted", sourceDeleted)
+        } finally { extracted.deleteRecursively() }
+    }
+
+    /** PackageInstaller success is not enough: verify the exact installed identity before cleanup. */
+    private fun verifyInstalledFactoryApp(expected: ApkSetMember) {
+        val info = pm.getPackageInfo(expected.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        require(installedVersion == expected.versionCode) {
+            "Installed factory app version mismatch"
+        }
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures.orEmpty()
+        }
+        val installedSigners = signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+        require(installedSigners.isNotEmpty() && installedSigners == expected.signers) {
+            "Installed factory app signer mismatch"
+        }
+    }
 
     suspend fun install(commandId: String, payload: JSONObject, taskId: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val path = payload.stringOrNull("storage_path") ?: throw IllegalArgumentException("no storage_path")

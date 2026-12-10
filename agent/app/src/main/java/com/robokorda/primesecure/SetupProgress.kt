@@ -29,7 +29,7 @@ class SetupProgress(private val context: Context) {
         val catalog = hub.catalog
         val known = catalog.has("items") && !catalog.isNull("items")
         val all = hub.items()
-        val required = InitialSetup.requiredApps(catalog, all).map { it.optString("id") }.toSet()
+        val required = InitialSetup.autoInstallApps(context, catalog, all).map { it.optString("id") }.toSet()
         val tracked = all.filter { it.optString("kind") in setOf("wallpaper", "resource") || it.optString("id") in required }
         val signature = MessageDigest.getInstance("SHA-256").digest(tracked.sortedBy { it.optString("id") }
             .joinToString("\n") { listOf(it.optString("id"), it.optString("kind"), it.optLong("size", -1),
@@ -57,7 +57,7 @@ class SetupProgress(private val context: Context) {
                 totalBytes += size.coerceAtLeast(0)
                 val ready = if (kind == "app") runCatching {
                     context.packageManager.getPackageInfo(item.getString("package_name"), 0)
-                }.isSuccess else hub.resourceFile(item).let { it.exists() && size >= 0 && it.length() == size }
+                }.isSuccess else hub.resourceAvailable(item)
                 if (ready) completed++
                 val partial = if (kind == "app") tasks[item.optString("id")]?.maxOfOrNull { it.optLong("bytes") } ?: 0
                     else File(hub.resourceFile(item).path + ".part").let { if (it.exists()) it.length() else 0 }

@@ -13,7 +13,8 @@ type RealtimeTable =
   | "student_contacts"
   | "student_blocks"
   | "student_chat_messages"
-  | "student_chat_presence";
+  | "student_chat_presence"
+  | "setup_security_events";
 
 function ding() {
   try {

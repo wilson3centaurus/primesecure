@@ -5,7 +5,7 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 import { UploadQueueProvider } from "@/components/upload-queue";
 import { getCurrentSchool, getVisibleSchools, requireStaff, ROLE_LABEL } from "@/lib/auth";
 import Image from "next/image";
-import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, BadgeCheck } from "lucide-react";
+import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, BadgeCheck, ShieldAlert, QrCode, Wifi } from "lucide-react";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const staff = await requireStaff();
@@ -17,6 +17,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <NavLink href="/overview"><LayoutDashboard/>Overview</NavLink>
       <NavLink href="/devices"><Laptop/>Students & devices</NavLink>
       {staff.role!=="teacher"&&<NavLink href="/setup-code"><KeyRound/>PrimeBook setup code</NavLink>}
+      {staff.role!=="teacher"&&<NavLink href="/enrol"><QrCode/>Enrol a PrimeBook</NavLink>}
+      {staff.role!=="teacher"&&<NavLink href="/vouchers"><Wifi/>Wi-Fi vouchers</NavLink>}
+      {staff.role!=="teacher"&&<NavLink href="/setup-activity"><ShieldAlert/>Setup activity</NavLink>}
       <NavLink href="/messages"><Mail/>Messages</NavLink>
       <NavLink href="/library"><FolderOpen/>Content & files</NavLink>
       <NavLink href="/apps"><AppWindow/>Apps</NavLink>

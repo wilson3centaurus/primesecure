@@ -35,7 +35,7 @@ h2 { font-size: 1.15rem; margin: 0 0 12px; }
 form { display: grid; gap: 6px; margin-top: 16px; }
 label { font-size: .85rem; color: var(--muted); margin-top: 6px; }
 .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; color: var(--ink); font-size: .9rem; }
-input[type=email], input[type=password] {
+input[type=email], input[type=password], select {
   width: 100%; padding: 12px 14px; font: inherit; color: var(--ink);
   background: var(--canvas); border: 1px solid var(--line); border-radius: 12px;
 }

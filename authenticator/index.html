@@ -43,7 +43,14 @@
       </div>
     </header>
 
-    <p class="muted center">Enter this code on the PrimeBook and tap <b>Verify</b>.</p>
+    <label id="setup-type-row" for="setup-type">Setup type</label>
+    <select id="setup-type">
+      <option value="student">Student</option>
+      <option value="private">Private</option>
+      <option value="staff">RoboKorda System</option>
+    </select>
+
+    <p class="muted center">Pick the same type on the PrimeBook, enter this code and tap <b>Verify</b>. A code only works for its type.</p>
 
     <button id="code-btn" class="code-wrap" type="button" aria-label="Setup code. Tap to copy.">
       <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">

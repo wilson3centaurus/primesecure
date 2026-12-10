@@ -100,11 +100,17 @@ class HubStore(private val context: Context) {
         prefs.edit().putString("message:$id",message.toString()).commit()
     }
     fun resourceFile(item: JSONObject): File {
+        FactoryPreload.file(item)?.let { return it }
+        FactoryPreload.materializedFile(context, item)?.let { return it }
         val id = java.util.UUID.fromString(item.getString("id")).toString()
         val ext = item.optString("storage_path").substringAfterLast('.', "bin")
             .takeIf { it.matches(Regex("[a-zA-Z0-9]{1,10}")) } ?: "bin"
         return File(File(context.filesDir, "school-notes").apply { mkdirs() }, "$id.$ext")
     }
+    fun resourceAvailable(item: JSONObject): Boolean = FactoryPreload.available(item) ||
+        resourceFile(item).let { it.isFile && it.length() == item.optLong("size", -1) }
+    fun prepareResourceFile(item: JSONObject): File? = FactoryPreload.materialize(context, item)
+        ?: resourceFile(item).takeIf { it.isFile && it.length() == item.optLong("size", -1) }
     fun items(): List<JSONObject> {
         val array = catalog.optJSONArray("items") ?: JSONArray()
         return (0 until array.length()).map { array.getJSONObject(it) }
