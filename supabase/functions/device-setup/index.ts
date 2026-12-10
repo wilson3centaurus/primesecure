@@ -227,6 +227,8 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
   if(purpose!==mode)return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
   let deviceId=session.device_id as string|null;
   let student:string|null=null;
+  // Devices finished without a student wait in RoboKorda HQ Factory until a school enrols them.
+  let targetSchool=session.school_id as string;
   if(assign){
     if(deviceId)return reply(409,{error:"already_assigned"});
     // Student with a name and class (the original flow); Student with unassigned:true
@@ -255,9 +257,14 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
       deviceId=existing.id;student=existing.student_name;
       if(named)await admin.from("devices").update({class_form:form,class_section:section,form_level:formLabel(form),class_name:section}).eq("id",deviceId);
     }else{
+      if(unassigned){
+        let factory;try{factory=await systemSchoolId("factory")}catch{return reply(500,{error:"school_lookup_failed"})}
+        if(!factory)return reply(503,{error:"factory_school_missing"});
+        targetSchool=factory;
+      }
       const person=named?{student_name:student,class_form:form,class_section:section,form_level:formLabel(form),class_name:section}
         :{student_name:owner?.owner_name??null};
-      const {data:created,error:createError}=await admin.from("devices").insert({school_id:session.school_id,...person,
+      const {data:created,error:createError}=await admin.from("devices").insert({school_id:targetSchool,...person,
         model:session.model,serial:session.serial,android_id:session.android_id,prime_id:session.prime_id}).select("id,student_name").single();
       if(createError)return reply(500,{error:"device_create_failed"});deviceId=created.id;student=created.student_name;
       const now=new Date().toISOString();
@@ -272,7 +279,7 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
     if(named)await admin.from("first_boot_sessions").update({class_form:form,class_section:section}).eq("id",session.id);
   }
   if(!deviceId)return reply(409,{error:"assignment_required"});
-  const {data:device}=await admin.from("devices").select("id,student_name,status").eq("id",deviceId).eq("school_id",session.school_id).maybeSingle();
+  const {data:device}=await admin.from("devices").select("id,student_name,status").eq("id",deviceId).eq("school_id",targetSchool).maybeSingle();
   if(!device||device.status==="retired")return reply(409,{error:"device_unavailable"});
   const {data:token,error:tokenError}=await admin.rpc("gen_enroll_token");
   if(tokenError||!token)return reply(500,{error:"token_create_failed"});
@@ -285,6 +292,71 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
   let profile;try{profile=await deviceProfile(deviceId)}catch{return reply(500,{error:"device_lookup_failed"})}
   return reply(200,{device_id:deviceId,student_name:student??device.student_name,enroll_token:token,expires_at:expires,
     ownership_mode:profile.ownership_mode,assignment_status:profile.assignment_status});
+}
+
+async function systemSchoolId(role:"staff"|"private"|"factory"){
+  const {data,error}=await security.from("system_schools").select("school_id").eq("role",role).maybeSingle();
+  if(error)throw error;
+  return (data?.school_id as string|undefined)??null;
+}
+
+async function hmacHex(key:string,message:string){
+  const cryptoKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(key),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("HMAC",cryptoKey,new TextEncoder().encode(message));
+  return Array.from(new Uint8Array(signature),b=>b.toString(16).padStart(2,"0")).join("");
+}
+function sameHex(a:string,b:string){
+  if(a.length!==b.length)return false;
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+
+// Technician skip. The PrimeBook checks the typed key against a PBKDF2 hash compiled into the
+// agent, then proves knowledge of it here with HMAC(SETUP_SKIP_SECRET, request_secret). The raw
+// key never leaves the device and the proof only works for this device's request secret.
+// A known device gets its existing assignment back; a new one waits unassigned in the factory school.
+async function factoryRegister(req:Request,body:Record<string,unknown>,secret:string,secretHash:string){
+  const configured=Deno.env.get("SETUP_SKIP_SECRET")??"";
+  if(configured.length<12)return reply(503,{error:"skip_unavailable"});
+  const serial=clean(body.serial,200)?.toUpperCase()??null,prime=clean(body.prime_id,200)?.toUpperCase()??null;
+  const hardware=clean(body.hardware_id,200)?.toUpperCase()??serial??prime;
+  if(!hardware||hardware==="IDENTITY PENDING")return reply(400,{error:"identity_unavailable"});
+  const since=new Date(Date.now()-15*60_000).toISOString();
+  const {count}=await security.from("setup_security_events").select("id",{count:"exact",head:true})
+    .eq("request_secret_hash",secretHash).eq("outcome","skip_rejected").gte("created_at",since);
+  if((count??0)>=5)return reply(429,{error:"skip_rate_limited"});
+  const proof=clean(body.skip_proof,64)?.toLowerCase()??"";
+  if(!/^[0-9a-f]{64}$/.test(proof)||!sameHex(proof,await hmacHex(configured,secret))){
+    await recordSetupEvent(req,secretHash,body,"code_failed","urgent","skip_rejected");
+    return reply(403,{error:"invalid_skip_key"});
+  }
+  let device;try{device=await lookupDevice(serial,prime)}catch{return reply(500,{error:"device_lookup_failed"})}
+  if(!device){
+    let factory;try{factory=await systemSchoolId("factory")}catch{return reply(500,{error:"school_lookup_failed"})}
+    if(!factory)return reply(503,{error:"factory_school_missing"});
+    const {data:created,error:createError}=await admin.from("devices").insert({school_id:factory,student_name:null,
+      model:clean(body.model,200),serial,android_id:clean(body.android_id,200),prime_id:prime})
+      .select("id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at").single();
+    if(createError)return reply(500,{error:"device_create_failed"});
+    const {error:profileError}=await security.from("device_profiles").upsert({device_id:created.id,ownership_mode:"student",
+      assignment_status:"unassigned",updated_at:new Date().toISOString()});
+    if(profileError)return reply(500,{error:"profile_save_failed"});
+    device=created;
+  }
+  if(device.status==="retired")return reply(409,{error:"device_unavailable"});
+  const {data:token,error:tokenError}=await admin.rpc("gen_enroll_token");
+  if(tokenError||!token)return reply(500,{error:"token_create_failed"});
+  const expires=new Date(Date.now()+7*86400_000).toISOString();
+  const {error:updateError}=await admin.from("devices").update({enroll_token:token,enroll_token_expires_at:expires}).eq("id",device.id);
+  if(updateError)return reply(500,{error:"token_save_failed"});
+  let profile;try{profile=await deviceProfile(device.id)}catch{return reply(500,{error:"device_lookup_failed"})}
+  await recordSetupEvent(req,secretHash,body,"code_verified","warning","factory_skip",device.school_id,device);
+  return reply(200,{
+    device_id:device.id,enroll_token:token,enroll_token_expires_at:expires,
+    school_name:await schoolName(device.school_id),student_name:device.student_name??null,
+    assignment_date:device.created_at??null,class_form:device.class_form??null,class_section:device.class_section??device.class_name??null,
+    ownership_mode:profile.ownership_mode,assignment_status:profile.assignment_status,hardware_id:hardware,
+  });
 }
 
 // Schools for the Student mode dropdown. RoboKorda system schools are excluded.
@@ -318,6 +390,7 @@ Deno.serve(async(req)=>{
     return reply(201,{ok:true,...result});
   }
   if(action==="list_schools")return listSchools();
+  if(action==="factory_register")return factoryRegister(req,body,secret,secretHash);
   if(action==="verify_code")return verifyFirstBoot(req,body,secretHash);
   if(action==="assign")return finishFirstBoot(body,secretHash,true);
   if(action==="activate")return finishFirstBoot(body,secretHash,false);
