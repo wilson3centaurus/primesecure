@@ -14,7 +14,7 @@
 
   const s = {
     token: null, expiresAt: 0, refresh: null, userId: null, email: '',
-    role: null, schools: [], school: null,
+    role: null, schools: [], school: null, purpose: 'student',
     code: null, codeExpires: 0, legacy: false,
     busy: false, lastTouch: Date.now(), paused: false, timer: null,
   };
@@ -23,6 +23,8 @@
   async function api(path, opts) {
     const o = opts || {};
     const headers = { apikey: C.anonKey, 'Content-Type': 'application/json' };
+    // PostgREST picks the schema from these headers; new setup objects live in primesecure.
+    if (o.schema) headers[o.method && o.method !== 'GET' ? 'Content-Profile' : 'Accept-Profile'] = o.schema;
     headers.Authorization = 'Bearer ' + (o.auth === false ? C.anonKey : await accessToken());
     const res = await fetch(C.url + path, { method: o.method || 'GET', headers, body: o.body ? JSON.stringify(o.body) : undefined });
     let data = null;
@@ -60,7 +62,7 @@
   function signOut() {
     stopTimer();
     s.token = null; s.expiresAt = 0; s.refresh = null; s.userId = null; s.role = null;
-    s.school = null; s.schools = []; s.code = null;
+    s.school = null; s.schools = []; s.code = null; s.purpose = 'student'; $('setup-type').value = 'student';
     store.del('rk_refresh'); store.del('rk_keep');
     show('login');
     $('password').value = '';
@@ -76,6 +78,16 @@
     s.role = prof.role;
     const sc = await api('/rest/v1/schools?select=id,name&order=name');
     s.schools = Array.isArray(sc.data) ? sc.data : [];
+    // Student codes cannot be issued for RoboKorda's own system schools. Before the
+    // setup-modes migration this lookup fails and the list is left as it is.
+    const sys = await api('/rest/v1/system_schools?select=school_id', { schema: 'primesecure' }).catch(() => null);
+    if (sys && sys.res.ok && Array.isArray(sys.data)) {
+      const hidden = new Set(sys.data.map((x) => x.school_id));
+      s.schools = s.schools.filter((x) => !hidden.has(x.id));
+    }
+    // Private and RoboKorda System codes are for RoboKorda super admins only.
+    const typed = prof.role === 'super_admin';
+    $('setup-type').hidden = !typed; $('setup-type-row').hidden = !typed;
     const pinned = prof.role === 'school_admin' ? s.schools.find((x) => x.id === prof.school_id) : null;
     const remembered = s.schools.find((x) => x.id === store.get('rk_school'));
     s.school = pinned || remembered || (s.schools.length === 1 ? s.schools[0] : null);
@@ -111,12 +123,36 @@
     try {
       await accessToken(); // refresh first so the sent-time below excludes token refresh latency
       const sentAt = Date.now();
+      const purpose = s.purpose;
+      if (purpose !== 'student') {
+        const t = await api('/rest/v1/rpc/staff_issue_typed_setup_code', { method: 'POST', schema: 'primesecure', body: { p_school: s.school.id, p_purpose: purpose, p_ttl_seconds: TTL } });
+        if (purpose !== s.purpose) return; // type changed while the request was in flight
+        if (!t.res.ok || !t.data || !t.data.code) {
+          const m = (t.data && t.data.message) || '';
+          if ((t.data && t.data.code === 'PGRST202') || t.res.status === 404 || /schema/i.test(m)) {
+            s.code = null; s.codeExpires = 0; render();
+            $('warn').hidden = false;
+            $('warn').textContent = 'Server update pending: Private and RoboKorda System codes need the setup-modes migration.';
+            $('status').textContent = 'Not available yet.';
+            return;
+          }
+          if (t.res.status === 403 || /administrator access/i.test(m)) return blocked('RoboKorda administrators only', 'Only RoboKorda super admins can issue Private and RoboKorda System codes.');
+          throw new Error(m || 'Server error ' + t.res.status);
+        }
+        s.code = String(t.data.code);
+        s.codeExpires = sentAt + TTL * 1000;
+        $('status').textContent = purpose === 'private' ? 'Private PrimeBook code' : 'RoboKorda System code';
+        $('warn').hidden = true;
+        render();
+        return;
+      }
       let r = await api('/rest/v1/rpc/staff_issue_school_setup_code', { method: 'POST', body: { p_school: s.school.id, p_ttl_seconds: TTL } });
       if (!r.res.ok && ((r.data && r.data.code === 'PGRST202') || r.res.status === 404)) {
         // Server migration not applied yet: older function, 15-minute codes.
         s.legacy = true;
         r = await api('/rest/v1/rpc/staff_issue_school_setup_code', { method: 'POST', body: { p_school: s.school.id } });
       } else if (r.res.ok) s.legacy = false;
+      if (purpose !== s.purpose) return; // type changed while the request was in flight
       if (!r.res.ok || !r.data || !r.data.code) {
         const m = (r.data && r.data.message) || '';
         if (r.res.status === 403 || /administrator access/i.test(m)) return blocked('Administrators only', 'This account cannot issue setup codes for this school.');
@@ -202,6 +238,13 @@
     try { await navigator.clipboard.writeText(s.code); toast('Code copied'); } catch (e) { toast('Select the code to copy'); }
   });
   $('resume').addEventListener('click', resume);
+  $('setup-type').addEventListener('change', (e) => {
+    // A new type always gets a fresh code; the old one is dropped immediately.
+    s.purpose = e.target.value; s.code = null; s.codeExpires = 0; s.lastTouch = Date.now();
+    $('status').textContent = 'Getting code…'; render();
+    // An in-flight request for the old type is discarded when it returns; the timer then reissues.
+    if (!s.busy) issue();
+  });
   $('menu-btn').addEventListener('click', () => {
     const m = $('menu'); m.hidden = !m.hidden; $('menu-btn').setAttribute('aria-expanded', String(!m.hidden));
   });
