@@ -31,6 +31,7 @@ class AgentService : Service() {
     },{ scheduleSafely("check_in_retry") { CheckInWorker.runNow(this@AgentService) } })
     private var telemetryLoop: Job? = null
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    @Volatile private var captiveHandled: android.net.Network? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
     override fun onCreate() {
@@ -59,6 +60,11 @@ class AgentService : Service() {
             networkCallback=object:android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network:android.net.Network) { WifiInventory.invalidate(this@AgentService) }
                 override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities) {
+                    // School hotspot: sign in to the captive portal with this PrimeBook's voucher.
+                    if(WifiVoucher.isCaptive(caps)&&captiveHandled!=network) {
+                        captiveHandled=network
+                        scope.launch(Dispatchers.IO) { runCatching { WifiVoucher.onCaptivePortal(this@AgentService,network) } }
+                    }
                     if(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
                         checkInSoon()
                         scheduleSafely("network_hub") { HubSync.schedule(this@AgentService) }

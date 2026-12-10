@@ -18,7 +18,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);parser.add_argument('--reference',type=Path,required=True);parser.add_argument('--code',type=int,required=True);parser.add_argument('--version',required=True);parser.add_argument('--allow-dirty',action='store_true',help='Build a local engineering prototype and record the dirty source state');args=parser.parse_args()
     dirty=subprocess.check_output(['git','status','--porcelain','--','agent'],cwd=args.source,text=True).strip()
     require(args.allow_dirty or not dirty,'Native source must be committed and clean')
-    env=os.environ.copy();env['JAVA_HOME']='C:/Program Files/Android/Android Studio/jbr'
+    env=os.environ.copy();jbr=Path('C:/Program Files/Android/Android Studio/jbr');env['JAVA_HOME']=str(jbr) if (jbr/'bin/java.exe').is_file() else env.get('JAVA_HOME','C:/Program Files/Eclipse Adoptium/jdk-17.0.19.10-hotspot')
     cert=subprocess.run([str(SDK/'apksigner.bat'),'verify','--print-certs',str(args.reference)],capture_output=True,text=True,env=env)
     require(cert.returncode==0 and re.findall(r'Signer #\d+ certificate SHA-256 digest: (\w+)',cert.stdout)==[SIGNER],'Reference APK does not use installed fleet signer')
     keys=set()

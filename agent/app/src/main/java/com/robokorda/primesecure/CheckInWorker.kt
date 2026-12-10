@@ -158,6 +158,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 }
                 // Ownership mode and assignment decide which policy applies (Private, unassigned
                 // lock or school). Servers without the profile RPC keep the state saved at setup.
+                runCatching { WifiVoucher.refresh(context) }
                 runCatching { SupabaseApi(store).rpc("device_profile", schema = "primesecure") }
                     .onSuccess { profile ->
                         if (DeviceOwnershipStore(context).observe(profile)) {
