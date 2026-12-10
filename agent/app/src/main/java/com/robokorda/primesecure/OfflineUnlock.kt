@@ -91,7 +91,8 @@ internal object OfflineUnlock {
 class OfflineUnlockActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        setShowWhenLocked(true); setTurnScreenOn(true)
+        if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        else @Suppress("DEPRECATION") window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         render(null)
     }
 
