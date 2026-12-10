@@ -26,6 +26,7 @@ import { RemoteControls } from "@/components/remote-controls";
 import { RemoteCaptureResults } from "@/components/remote-capture-results";
 import { DeviceSetupProgress, DeviceWallpaper } from "@/components/setup-progress";
 import { SetupProgressRefresh } from "@/components/setup-progress-refresh";
+import { ConvertPrivateForm } from "../../enrol/convert-form";
 
 export const metadata: Metadata = { title: "Device" };
 
@@ -58,6 +59,18 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
       .eq("device_id",d.id).order("received_at",{ascending:false}).order("id",{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
   ]);
   const [{data:safety},{data:recoveryReleases}]=await Promise.all([manager?supabase.from('device_safety_controls').select('*').eq('device_id',d.id).maybeSingle():Promise.resolve({data:null}),staff.role==='super_admin'?supabase.from('agent_releases').select('id,version_code,version_name').not('sha256','is',null).order('version_code',{ascending:false}):Promise.resolve({data:[]})]);
+  // Setup type (primesecure.device_profiles); RoboKorda can convert Private PrimeBooks.
+  const { data: profile } = await supabase.schema("primesecure").from("device_profiles")
+    .select("ownership_mode,assignment_status").eq("device_id", d.id).maybeSingle();
+  const convertSchools = staff.role === "super_admin" && profile?.ownership_mode === "private"
+    ? await Promise.all([
+        supabase.from("schools").select("id,name").order("name"),
+        supabase.schema("primesecure").from("system_schools").select("school_id"),
+      ]).then(([all, system]) => {
+        const hidden = new Set((system.data ?? []).map((row) => row.school_id as string));
+        return (all.data ?? []).filter((school) => !hidden.has(school.id as string)) as { id: string; name: string }[];
+      })
+    : null;
   const locations = (locationRows ?? []) as DeviceLocation[];
   const installed = [...(d.installed_apps ?? [])].sort((a, b) => Number(a.system) - Number(b.system) || a.label.localeCompare(b.label));
   const enrolled = d.status !== "pending" && d.status !== "retired";
@@ -69,6 +82,9 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
     <>
       <RealtimeRefresh table="devices" filter={`id=eq.${d.id}`} />
       <RealtimeRefresh table="commands" filter={`device_id=eq.${d.id}`} />
+      {profile?.assignment_status === "unassigned" ? <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+        This PrimeBook has no student yet and stays locked. Enrol it from <Link href="/enrol" className="underline">Enrol a PrimeBook</Link>.</p> : null}
+      {convertSchools ? <ConvertPrivateForm deviceId={d.id} schools={convertSchools} /> : null}
       <Link href="/devices" className="text-sm text-slate-500 hover:underline">← Devices</Link>
       <section className="card mt-3 mb-6 flex flex-wrap items-center justify-between gap-6 bg-gradient-to-r from-white to-indigo-50 p-6" aria-label="Student and device identity">
         <div className="flex min-w-0 items-center gap-5">

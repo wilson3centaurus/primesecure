@@ -53,7 +53,7 @@ async function schoolName(schoolId:string){
 }
 
 async function lookupDevice(serial:string|null,prime:string|null){
-  const fields="id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at";
+  const fields="id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,auth_user_id,created_at";
   if(serial){
     const {data,error}=await admin.from("devices").select(fields).eq("serial",serial).order("created_at",{ascending:true}).limit(1).maybeSingle();
     if(error)throw error;if(data)return data;
@@ -86,12 +86,15 @@ async function recordSetupEvent(
         .eq("event_type","page_view").eq("request_secret_hash",secretHash).gte("created_at",recent);
       if((duplicate??0)>0)return {known_device:Boolean(device),repeat_visit:(count??0)>0,visit_number:visitNumber};
     }
+    // Setup only runs on a PrimeBook that is not enrolled. If the server already enrolled this
+    // hardware, it was wiped (hard reset or reflash): alert its school as urgent.
+    const wiped=eventType==="page_view"&&Boolean(device?.auth_user_id);
     const row={
       school_id:schoolId??device?.school_id??null,device_id:device?.id??null,event_type:eventType,
-      severity:eventType==="page_view"&&(count??0)>0?"warning":severity,
+      severity:wiped?"urgent":eventType==="page_view"&&(count??0)>0?"warning":severity,
       request_secret_hash:secretHash,hardware_id:hardware,prime_id:prime,serial,
       model:clean(body.model,200),agent_version:clean(body.agent_version,80),known_device:Boolean(device),
-      repeat_visit:(count??0)>0,visit_number:visitNumber,outcome,source_ip:clientIp(req),
+      repeat_visit:(count??0)>0,visit_number:visitNumber,outcome:wiped?"reset_detected":outcome,source_ip:clientIp(req),
       wifi_ssid:clean(body.wifi_ssid,120),callback_phone:clean(body.callback_phone,16),
     };
     const {error}=await security.from("setup_security_events").insert(row);
