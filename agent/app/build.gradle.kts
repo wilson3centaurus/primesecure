@@ -10,6 +10,26 @@ fun setting(property: String, env: String): String =
     System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: providers.gradleProperty(property).orNull.orEmpty()
 
+// Technician setup skip. Only a PBKDF2 hash of the key is compiled into the APK; the key comes
+// from SETUP_SKIP_SECRET (environment, the gitignored repo-root .env, or the Gradle property
+// primesecure.setupSkipSecret). Salt and iterations must match SetupSkipKey. No key = no skip.
+fun setupSkipSecret(): String {
+    setting("primesecure.setupSkipSecret", "SETUP_SKIP_SECRET").takeIf { it.isNotBlank() }?.let { return it }
+    val envFile = rootProject.file("../.env")
+    if (!envFile.isFile) return ""
+    return envFile.readLines().firstNotNullOfOrNull { line ->
+        line.trim().takeIf { it.startsWith("SETUP_SKIP_SECRET=") }?.substringAfter("=")?.trim()?.trim('"', '\'')
+    }.orEmpty()
+}
+fun setupSkipHash(): String {
+    val secret = setupSkipSecret()
+    if (secret.isEmpty()) return ""
+    if (secret.length < 12) throw GradleException("SETUP_SKIP_SECRET must be at least 12 characters.")
+    val spec = javax.crypto.spec.PBEKeySpec(secret.toCharArray(), "primesecure-setup-skip-v1".toByteArray(), 120_000, 256)
+    return javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        .joinToString("") { "%02x".format(it) }
+}
+
 // V21 shipped with no backend URL/key compiled in, so setup failed with
 // "PrimeSecure server key is not configured". Refuse to build a distributable
 // APK without them. Supply them via PRIMESECURE_URL / PRIMESECURE_ANON_KEY or
@@ -52,6 +72,7 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${setting("primesecure.anonKey", "PRIMESECURE_ANON_KEY")}\"")
         buildConfigField("String", "SCHOOL_ID", "\"${setting("primesecure.schoolId", "PRIMESECURE_SCHOOL_ID").ifBlank { "14eea188-73b1-40bc-8f8d-15afbea27ffa" }}\"")
         buildConfigField("boolean", "FIRST_BOOT_TEST_MODE", (System.getenv("FIRST_BOOT_TEST_MODE") == "true").toString())
+        buildConfigField("String", "SETUP_SKIP_HASH", "\"${setupSkipHash()}\"")
         // Same monotonically increasing epoch used by the UI publisher. A newer
         // APK must never load an older cached web interface over its bundled UI.
         buildConfigField("int", "UI_BUNDLED_VERSION", maxOf((System.currentTimeMillis() - 1767225600000L) / 1000, signedUiVersion + 1).toString())

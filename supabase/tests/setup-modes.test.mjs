@@ -135,3 +135,17 @@ test("device-setup enforces code purpose, device mode and per-mode finish rules"
   assert.match(setupFunction,/clean\(body\.setup_mode,16\)\?\.toLowerCase\(\)\?\?"student"/);
   assert.match(setupFunction,/\?\?"student";\n\}/);
 });
+
+test("technician skip proves the key with a device-bound HMAC and parks new devices in the factory school",()=>{
+  assert.match(setupFunction,/action==="factory_register"/);
+  assert.match(setupFunction,/Deno\.env\.get\("SETUP_SKIP_SECRET"\)/);
+  assert.match(setupFunction,/configured\.length<12\)return reply\(503,\{error:"skip_unavailable"\}\)/);
+  assert.match(setupFunction,/sameHex\(proof,await hmacHex\(configured,secret\)\)/,"proof is HMAC(key, request_secret), compared in constant time");
+  assert.match(setupFunction,/"skip_rejected"/);
+  assert.match(setupFunction,/\(count\?\?0\)>=5\)return reply\(429,\{error:"skip_rate_limited"\}\)/);
+  assert.match(setupFunction,/systemSchoolId\("factory"\)/);
+  assert.doesNotMatch(setupFunction,/skip_proof.*console/,"the proof is never logged");
+  // Finishing a Student setup with no student also parks the device in the factory school.
+  assert.match(setupFunction,/if\(unassigned\)\{\s*let factory;/);
+  assert.match(setupFunction,/eq\("school_id",targetSchool\)/);
+});
