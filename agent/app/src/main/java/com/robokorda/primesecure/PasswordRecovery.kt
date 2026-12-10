@@ -56,6 +56,7 @@ object PasswordRecovery {
         val password = payload.getString("password")
         require(password.length in 6..64) { "Choose a temporary password between 6 and 64 characters." }
         val token = Base64.decode(prefs(context).getString("token", null) ?: error("Recovery token unavailable"), Base64.NO_WRAP)
+        PasswordChangeGuard.expect(context)
         check(AdminReceiver.dpm(context).resetPasswordWithToken(AdminReceiver.component(context), password, token, 0)) { "Android rejected the password reset. Check the device's password policy." }
         return JSONObject().put("reset", true)
     }

@@ -27,6 +27,9 @@ import { RemoteCaptureResults } from "@/components/remote-capture-results";
 import { DeviceSetupProgress, DeviceWallpaper } from "@/components/setup-progress";
 import { SetupProgressRefresh } from "@/components/setup-progress-refresh";
 import { ConvertPrivateForm } from "../../enrol/convert-form";
+import { OfflineUnlockPanel, RevealPasswordPanel } from "./password-tools";
+import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
+import { dateTime as vaultDate } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Device" };
 
@@ -71,6 +74,13 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
         return (all.data ?? []).filter((school) => !hidden.has(school.id as string)) as { id: string; name: string }[];
       })
     : null;
+  // Stored password summary (never the value) and whether this admin has an authenticator for reveals.
+  const vault = staff.role === "super_admin" && hasAdminConfig()
+    ? (await createAdminClient().schema("primesecure").from("password_vault").select("source,updated_at").eq("device_id", d.id).maybeSingle()).data
+    : null;
+  const hasAuthenticator = staff.role === "super_admin"
+    ? Boolean((await supabase.auth.mfa.listFactors()).data?.totp?.some((factor) => factor.status === "verified"))
+    : false;
   const locations = (locationRows ?? []) as DeviceLocation[];
   const installed = [...(d.installed_apps ?? [])].sort((a, b) => Number(a.system) - Number(b.system) || a.label.localeCompare(b.label));
   const enrolled = d.status !== "pending" && d.status !== "retired";
@@ -85,6 +95,11 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
       {profile?.assignment_status === "unassigned" ? <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
         This PrimeBook has no student yet and stays locked. Enrol it from <Link href="/enrol" className="underline">Enrol a PrimeBook</Link>.</p> : null}
       {convertSchools ? <ConvertPrivateForm deviceId={d.id} schools={convertSchools} /> : null}
+      {manager && profile?.ownership_mode !== "private" ? <div className="mb-6 grid gap-4 lg:grid-cols-2">
+        <OfflineUnlockPanel deviceId={d.id} />
+        {staff.role === "super_admin" ? <RevealPasswordPanel deviceId={d.id} hasAuthenticator={hasAuthenticator}
+          stored={vault ? `Stored ${vault.source === "student_set" ? "by the student in PrimeSecure" : "from the dashboard"} on ${vaultDate(vault.updated_at)}.` : null} /> : null}
+      </div> : null}
       <Link href="/devices" className="text-sm text-slate-500 hover:underline">← Devices</Link>
       <section className="card mt-3 mb-6 flex flex-wrap items-center justify-between gap-6 bg-gradient-to-r from-white to-indigo-50 p-6" aria-label="Student and device identity">
         <div className="flex min-w-0 items-center gap-5">

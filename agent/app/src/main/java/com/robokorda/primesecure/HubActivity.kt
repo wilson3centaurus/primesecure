@@ -343,6 +343,8 @@ class HubActivity : Activity() {
                             PasswordRecovery.activate(this@HubActivity)
                             if(PasswordRecovery.status(this@HubActivity)=="ready") {
                                 PasswordRecovery.reset(this@HubActivity,a);toast("Device password changed. Your school can reset it if you forget it.")
+                                val chosen=a.getString("password")
+                                launch { runCatching { PasswordVault.upload(this@HubActivity,chosen) }.onFailure { DeviceLog.event(this@HubActivity,"warning","recovery","password_vault_upload_failed",it) } }
                             } else toast("Complete password recovery activation first.")
                         }
                         "sync" -> { HubSync.schedule(this@HubActivity, force=true); OfflineWorker.schedule(this@HubActivity, force=true); CheckInWorker.runNow(this@HubActivity); SetupProgress.reportSoon(this@HubActivity, final=true); TelemetryWorker.schedule(this@HubActivity); toast("Refreshing the school catalog now. Saved downloads will resume."); delay(1000); refresh() }
