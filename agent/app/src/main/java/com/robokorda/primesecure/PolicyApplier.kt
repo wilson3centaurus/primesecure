@@ -70,7 +70,11 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
                 problems += "wallpaper: ${e.javaClass.simpleName}: ${e.message}"
             }
         }
-        if (wallpaperUrl == null) store.appliedWallpaperUrl = null
+        // Keep a locally selected wallpaper durable when the server policy does
+        // not carry a fixed wallpaper (the choice is restored by CheckInWorker).
+        if (wallpaperUrl == null && !policy.optBoolean("allow_wallpaper_choice", false)) {
+            store.appliedWallpaperUrl = null
+        }
 
         attempt("lock wallpaper") { restrict(UserManager.DISALLOW_SET_WALLPAPER, lockWallpaper) }
         val management=policy.optJSONObject("hub_management") ?: JSONObject()
@@ -87,7 +91,12 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             attempt("user switching") { restrict(UserManager.DISALLOW_USER_SWITCH, settingsLock||management.optBoolean("block_user_switch")) }
         }
-        attempt("Settings factory reset") { restrict(UserManager.DISALLOW_FACTORY_RESET, settingsLock||management.optBoolean("block_factory_reset")) }
+        // Enrolled student devices must not expose Android's Settings reset
+        // path even if a school policy payload is incomplete. The locally
+        // authenticated emergency pause remains the deliberate recovery path.
+        val resetBlocked = SettingsLockdownRules.factoryResetBlocked(AgentStore(context).isEnrolled, DeviceSafety.paused(context)) ||
+            settingsLock || management.optBoolean("block_factory_reset")
+        attempt("Settings factory reset") { restrict(UserManager.DISALLOW_FACTORY_RESET, resetBlocked) }
         attempt("block installs") {
             restrict(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, blockInstalls||settingsLock)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -100,7 +109,10 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
             hiddenCount = applyAppVisibility(
                 hidden = ManualAppHides.firmwareDefaults + policy.stringSet("hidden_apps") + management.stringSet("blocked_packages") +
                     if(management.optBoolean("hide_file_managers")) fileManagerPackages() else emptySet(),
-                allowed = policy.stringSet("allowed_apps"),
+                // Factory apps are part of the signed school image.  A strict
+                // server allow-list must not hide one immediately after the
+                // offline installer succeeds; optional apps remain uninstallable.
+                allowed = policy.stringSet("allowed_apps") + FactoryPreload.appPackages(context),
                 hideSettings = hideSettings || suspended,
                 allowListOnly = suspended || management.optBoolean("approved_apps_only"),
             )

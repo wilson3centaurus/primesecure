@@ -117,14 +117,28 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 SettingsSync.phase(context,"applying")
                 val policy = response.optJSONObject("policy") ?: JSONObject()
                 run {
-                    val hub = SupabaseApi(store).deviceHub().put("_sync_revision",syncRevision)
+                    // The factory library is authoritative for matching IDs and must stay
+                    // available even when the server is slow or briefly returns an empty
+                    // catalogue. Server-only additions are merged on top of it.
+                    val hub = FactoryPreload.merge(context,
+                        SupabaseApi(store).deviceHub().put("_sync_revision", syncRevision)
+                    )
                     HubStore(context).catalog = hub
                     val local = HubStore(context).localWallpaper
-                    if (local != null && HubTasks(context).pending().any { it.optString("action") == "wallpaper" } && hub.optBoolean("allow_wallpaper_choice")) {
-                        val chosen = HubStore(context).items().find { it.optString("id") == local }
-                        if (chosen != null) hub.put("wallpaper", chosen)
+                    val allowWallpaperChoice = hub.optBoolean("allow_wallpaper_choice")
+                    val chosen = local?.let { id -> HubStore(context).items().find { it.optString("id") == id } }
+                    if (allowWallpaperChoice && chosen != null) {
+                        // A local choice is durable. Do not let the server's default
+                        // wallpaper overwrite it after the preference task is synced.
+                        hub.put("wallpaper", chosen)
+                        policy.remove("wallpaper_url")
+                        policy.put("lock_wallpaper", false)
+                    } else {
+                        hub.optJSONObject("wallpaper")?.let {
+                            policy.put("wallpaper_url", "hub:" + it.getString("storage_path"))
+                                .put("lock_wallpaper", true)
+                        }
                     }
-                    hub.optJSONObject("wallpaper")?.let { policy.put("wallpaper_url", "hub:" + it.getString("storage_path")).put("lock_wallpaper", true) }
                     if (hub.optBoolean("hide_vendor_store")) {
                         val hidden = policy.optJSONArray("hidden_apps") ?: org.json.JSONArray()
                         hidden.put("com.floydwiz.primestore")
@@ -180,7 +194,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
 
         /** Exchanges an enroll token for this device's own account, then checks in. */
-        suspend fun enroll(context: Context, token: String): JSONObject {
+        suspend fun enroll(context: Context, token: String, setupIdentity: JSONObject? = null): JSONObject {
             val store = AgentStore(context)
             if (!AdminReceiver.isDeviceOwner(context)) {
                 throw IllegalStateException("Not Device Owner yet — run the dpm set-device-owner command first")
@@ -192,6 +206,14 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 email = result.getString("email"),
                 password = result.getString("password"),
             )
+            // The setup service has already authenticated this assignment.  Save
+            // its identity and the AVB-protected factory catalogue before any
+            // further network call, so a slow/unreachable server cannot leave a
+            // successfully enrolled student with an empty workspace.
+            store.lastStatus = result.optString("status").takeIf { it.isNotBlank() } ?: "active"
+            val localCatalog = FactoryPreload.merge(context, JSONObject(setupIdentity?.toString() ?: "{}")
+                .put("status", store.lastStatus))
+            HubStore(context).catalog = localCatalog
             DeviceLog.bind(context,store.deviceId)
             DeviceLog.event(context,"info","setup","enrollment_registered")
             runCatching {
@@ -203,6 +225,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             }
             val initial = InitialSetup(context)
             initial.begin()
+            initial.catalogReceived()
             Provisioning.clear(context)
             schedule(context)
             AgentService.start(context)

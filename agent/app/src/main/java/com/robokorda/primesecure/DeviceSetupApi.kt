@@ -22,6 +22,14 @@ internal class DeviceSetupApi(context:Context) {
     suspend fun activate(secret:String,session:String):JSONObject = post("/functions/v1/device-setup",
         JSONObject().put("action","activate").put("session_id",session).put("request_secret",secret),null)
 
+    suspend fun setupEvent(secret:String,event:String,identity:JSONObject,callbackPhone:String?=null,wifiSsid:String?=null):JSONObject =
+        post("/functions/v1/device-setup", JSONObject(identity.toString())
+            .put("action","setup_event").put("event",event).put("request_secret",secret)
+            .apply {
+                callbackPhone?.let { put("callback_phone",it) }
+                wifiSsid?.let { put("wifi_ssid",it) }
+            }, null)
+
     private suspend fun post(path:String,body:JSONObject,bearer:String?):JSONObject=withContext(Dispatchers.IO) {
         val key=store.anonKey.takeIf { it.isNotBlank() } ?: error("PrimeSecure server key is not configured.")
         val request=Request.Builder().url(store.serverUrl.trimEnd('/')+path).header("apikey",key)

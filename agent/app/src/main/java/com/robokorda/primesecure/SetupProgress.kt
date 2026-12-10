@@ -57,7 +57,7 @@ class SetupProgress(private val context: Context) {
                 totalBytes += size.coerceAtLeast(0)
                 val ready = if (kind == "app") runCatching {
                     context.packageManager.getPackageInfo(item.getString("package_name"), 0)
-                }.isSuccess else hub.resourceFile(item).let { it.exists() && size >= 0 && it.length() == size }
+                }.isSuccess else hub.resourceAvailable(item)
                 if (ready) completed++
                 val partial = if (kind == "app") tasks[item.optString("id")]?.maxOfOrNull { it.optLong("bytes") } ?: 0
                     else File(hub.resourceFile(item).path + ".part").let { if (it.exists()) it.length() else 0 }

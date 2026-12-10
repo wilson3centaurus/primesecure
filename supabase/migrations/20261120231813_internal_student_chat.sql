@@ -124,7 +124,7 @@ begin
  select * into d from public.devices where id=public.current_device_id() and auth_user_id=auth.uid() and status='active';
  if d.id is null then raise exception 'not an active enrolled device' using errcode='42501'; end if;
  q:=btrim(coalesce(p_query,'')); lim:=least(greatest(coalesce(p_limit,30),1),50);
- if length(q)<2 or length(q)>40 then raise exception 'Enter at least two username characters' using errcode='22023'; end if;
+ if length(q)>40 then raise exception 'Search text is too long' using errcode='22023'; end if;
  return jsonb_build_object('profiles',coalesce((select jsonb_agg(to_jsonb(r) order by r.username,r.device_id) from (
   select other.id device_id,s.username,s.profile_photo,
    case when b.blocker_device_id is not null then 'blocked'
@@ -138,7 +138,7 @@ begin
   left join primesecure.student_friend_requests incoming on incoming.requester_device_id=other.id and incoming.recipient_device_id=d.id and incoming.status='pending'
   left join primesecure.student_friend_requests outgoing on outgoing.requester_device_id=d.id and outgoing.recipient_device_id=other.id and outgoing.status='pending'
   where other.school_id=d.school_id and other.id<>d.id and other.status='active' and s.username<>''
-   and s.username ilike '%'||q||'%'
+   and (q='' or s.username ilike '%'||q||'%')
   order by s.username,other.id limit lim
  ) r),'[]'::jsonb));
 end $$;

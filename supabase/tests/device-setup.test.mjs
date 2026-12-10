@@ -9,11 +9,24 @@ const migrationsDirectory=join(dirname(fileURLToPath(import.meta.url)),"..","mig
 const migration=readFileSync(join(migrationsDirectory,"20261029065844_device_setup_requests.sql"),"utf8");
 const identityMigration=readFileSync(join(migrationsDirectory,"20261109164344_primeid_serial_and_student_class.sql"),"utf8");
 const setupFunction=readFileSync(join(dirname(fileURLToPath(import.meta.url)),"..","functions","device-setup","index.ts"),"utf8");
+const setupSecurityMigration=readFileSync(join(migrationsDirectory,"20261129090000_setup_security_events.sql"),"utf8");
 
 test("verified existing assignments receive an enrollment token in the verification response",()=>{
   assert.match(setupFunction,/activateVerifiedSession/);
   assert.match(setupFunction,/enroll_token:token/);
   assert.match(setupFunction,/if\(device\).*activateVerifiedSession/s);
+});
+
+test("setup security events are disclosed, rate limited and isolated in the primesecure schema",()=>{
+  assert.match(setupFunction,/action==="setup_event"/);
+  assert.match(setupFunction,/x-forwarded-for/);
+  assert.match(setupFunction,/setup_event_rate_limited/);
+  assert.match(setupFunction,/code_failed/);
+  assert.doesNotMatch(setupSecurityMigration,/setup_code\s+text/i);
+  assert.match(setupSecurityMigration,/create table if not exists primesecure\.setup_security_events/i);
+  assert.match(setupSecurityMigration,/enable row level security/i);
+  assert.match(setupSecurityMigration,/revoke all on table primesecure\.setup_security_events from public, anon, authenticated/i);
+  assert.match(setupSecurityMigration,/public\.can_manage_school\(school_id\)/i);
 });
 
 async function database(){

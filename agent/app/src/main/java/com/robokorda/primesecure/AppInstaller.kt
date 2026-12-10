@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -18,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -57,8 +59,40 @@ class AppInstaller(private val context: Context, private val store: AgentStore) 
             require(base.packageName == item.getString("package_name")) { "Factory app package mismatch" }
             require(base.packageName != context.packageName) { "PrimeSecure updates use the agent release channel" }
             installFiles(plan, base.packageName)
-            JSONObject().put("package", base.packageName).put("version", base.versionName ?: JSONObject.NULL)
+            verifyInstalledFactoryApp(base)
+            FactoryPreload.recordImported(context, base.packageName)
+            val sourceDeleted = FactoryPreload.deleteImportedAppSource(item)
+            JSONObject().put("package", base.packageName)
+                .put("version", base.versionName ?: JSONObject.NULL)
+                .put("source_deleted", sourceDeleted)
         } finally { extracted.deleteRecursively() }
+    }
+
+    /** PackageInstaller success is not enough: verify the exact installed identity before cleanup. */
+    private fun verifyInstalledFactoryApp(expected: ApkSetMember) {
+        val info = pm.getPackageInfo(expected.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        require(installedVersion == expected.versionCode) {
+            "Installed factory app version mismatch"
+        }
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners.orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures.orEmpty()
+        }
+        val installedSigners = signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
+        require(installedSigners.isNotEmpty() && installedSigners == expected.signers) {
+            "Installed factory app signer mismatch"
+        }
     }
 
     suspend fun install(commandId: String, payload: JSONObject, taskId: String? = null): JSONObject = withContext(Dispatchers.IO) {

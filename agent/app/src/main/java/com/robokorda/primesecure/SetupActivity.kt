@@ -85,9 +85,9 @@ class SetupActivity : Activity() {
         val catalog = hub.catalog; val items = hub.items(); val required = InitialSetup.autoInstallApps(this, catalog, items)
         val installed = required.count { runCatching { packageManager.getPackageInfo(it.getString("package_name"), 0) }.isSuccess }
         val noteIds = InitialSetup.starterIds(items)
-        val downloaded = items.count { it.optString("id") in noteIds && hub.resourceFile(it).let { file -> file.exists() && file.length() == it.optLong("size") } }
+        val downloaded = items.count { it.optString("id") in noteIds && hub.resourceAvailable(it) }
         val wallpaper = catalog.optJSONObject("wallpaper")
-        val wallpaperReady = wallpaper == null || (hub.resourceFile(wallpaper).exists() && store.appliedWallpaperUrl == "hub:" + wallpaper.optString("storage_path"))
+        val wallpaperReady = wallpaper == null || (hub.resourceAvailable(wallpaper) && store.appliedWallpaperUrl == "hub:" + wallpaper.optString("storage_path"))
         val filesAllowed = FileManager.hasAccess(); val owner = AdminReceiver.isDeviceOwner(this)
         val learningReady = setup.catalogReady && wallpaperReady && downloaded == noteIds.size
         val readyForDesktop = SetupRequirements.readyForDesktop(owner, store.isEnrolled, setup.policyReady, setup.catalogReady)

@@ -7,6 +7,7 @@ const admin = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
+const security = admin.schema("primesecure");
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PHONE=/^\+[1-9][0-9]{7,14}$/;
@@ -14,6 +15,10 @@ const SIX=/^[0-9]{6}$/;
 const SECTION=/^[A-Z]{1,4}$/;
 function reply(status:number,body:unknown){return new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store"}})}
 function clean(value:unknown,max:number){return typeof value==="string"&&value.trim()?value.trim().slice(0,max):null}
+function clientIp(req:Request){
+  const value=(req.headers.get("x-forwarded-for")?.split(",")[0]??req.headers.get("x-real-ip")??"").trim();
+  return value.length<=45&&/^[0-9a-f:.]+$/i.test(value)?value:null;
+}
 async function digest(value:string){
   const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
@@ -37,6 +42,41 @@ async function lookupDevice(serial:string|null,prime:string|null){
     if(error)throw error;if(data)return data;
   }
   return null;
+}
+
+async function recordSetupEvent(
+  req:Request, secretHash:string, body:Record<string,unknown>, eventType:string,
+  severity:"info"|"warning"|"urgent", outcome:string|null=null,
+  schoolId:string|null=null, suppliedDevice:Record<string,any>|null=null,
+){
+  try{
+    const serial=clean(body.serial,200)?.toUpperCase()??null;
+    const prime=clean(body.prime_id,200)?.toUpperCase()??null;
+    const hardware=clean(body.hardware_id,200)?.toUpperCase()??serial??prime;
+    const device=suppliedDevice??await lookupDevice(serial,prime);
+    let countQuery=security.from("setup_security_events").select("id",{count:"exact",head:true}).eq("event_type","page_view");
+    if(hardware)countQuery=countQuery.eq("hardware_id",hardware);
+    else countQuery=countQuery.eq("request_secret_hash",secretHash);
+    const {count}=await countQuery;
+    const visitNumber=(count??0)+1;
+    if(eventType==="page_view"){
+      const recent=new Date(Date.now()-2*60_000).toISOString();
+      const {count:duplicate}=await security.from("setup_security_events").select("id",{count:"exact",head:true})
+        .eq("event_type","page_view").eq("request_secret_hash",secretHash).gte("created_at",recent);
+      if((duplicate??0)>0)return {known_device:Boolean(device),repeat_visit:(count??0)>0,visit_number:visitNumber};
+    }
+    const row={
+      school_id:schoolId??device?.school_id??null,device_id:device?.id??null,event_type:eventType,
+      severity:eventType==="page_view"&&(count??0)>0?"warning":severity,
+      request_secret_hash:secretHash,hardware_id:hardware,prime_id:prime,serial,
+      model:clean(body.model,200),agent_version:clean(body.agent_version,80),known_device:Boolean(device),
+      repeat_visit:(count??0)>0,visit_number:visitNumber,outcome,source_ip:clientIp(req),
+      wifi_ssid:clean(body.wifi_ssid,120),callback_phone:clean(body.callback_phone,16),
+    };
+    const {error}=await security.from("setup_security_events").insert(row);
+    if(error)throw error;
+    return {known_device:Boolean(device),repeat_visit:row.repeat_visit,visit_number:visitNumber};
+  }catch(error){console.error("setup event write failed",error);return null}
 }
 
 async function sessionPayload(session:{id:string;school_id:string;device_id:string|null;hardware_id:string},device?:Record<string,unknown>|null){
@@ -73,7 +113,7 @@ async function activateVerifiedSession(
   return {...await sessionPayload(session,device),enroll_token:token,enroll_token_expires_at:expires};
 }
 
-async function verifyFirstBoot(body:Record<string,unknown>,secretHash:string){
+async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHash:string){
   const setupCode=clean(body.setup_code,6),serial=clean(body.serial,200)?.toUpperCase()??null;
   const prime=clean(body.prime_id,200)?.toUpperCase()??null;
   const hardware=clean(body.hardware_id,200)?.toUpperCase()??serial??prime;
@@ -88,8 +128,12 @@ async function verifyFirstBoot(body:Record<string,unknown>,secretHash:string){
     const payload=await sessionPayload(existing);
     if(existing.device_id&&payload.assignment_state==="assigned"){
       const {data:device}=await admin.from("devices").select("id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at").eq("id",existing.device_id).maybeSingle();
-      if(device){try{return reply(200,await activateVerifiedSession(existing,device))}catch{return reply(500,{error:"token_create_failed"})}}
+      if(device){try{
+        await recordSetupEvent(req,secretHash,body,"code_verified","info","existing_assignment",existing.school_id,device);
+        return reply(200,await activateVerifiedSession(existing,device));
+      }catch{return reply(500,{error:"token_create_failed"})}}
     }
+    await recordSetupEvent(req,secretHash,body,"code_verified","info","existing_session",existing.school_id,null);
     return reply(200,payload);
   }
 
@@ -98,18 +142,25 @@ async function verifyFirstBoot(body:Record<string,unknown>,secretHash:string){
     .select("id,school_id,claimed_secret_hash,claimed_at,expires_at")
     .eq("code_hash",codeHash).is("used_at",null).gt("expires_at",new Date().toISOString()).maybeSingle();
   if(codeError)return reply(500,{error:"setup_code_lookup_failed"});
-  if(!code)return reply(404,{error:"unknown_setup_code"});
+  if(!code){await recordSetupEvent(req,secretHash,body,"code_failed","warning","invalid_or_expired");return reply(404,{error:"unknown_setup_code"})}
   const claimFresh=code.claimed_at&&Date.now()-Date.parse(code.claimed_at)<30*60_000;
-  if(code.claimed_secret_hash&&code.claimed_secret_hash!==secretHash&&claimFresh)return reply(409,{error:"setup_code_in_use"});
+  if(code.claimed_secret_hash&&code.claimed_secret_hash!==secretHash&&claimFresh){
+    await recordSetupEvent(req,secretHash,body,"code_failed","warning","code_in_use",code.school_id);
+    return reply(409,{error:"setup_code_in_use"});
+  }
 
   const {error:claimError}=await admin.from("school_setup_codes").update({claimed_secret_hash:secretHash,claimed_at:new Date().toISOString()}).eq("id",code.id);
   if(claimError)return reply(500,{error:"setup_code_claim_failed"});
   let device;try{device=await lookupDevice(serial,prime)}catch{return reply(500,{error:"device_lookup_failed"})}
-  if(device&&device.school_id!==code.school_id)return reply(409,{error:"device_assigned_other_school"});
+  if(device&&device.school_id!==code.school_id){
+    await recordSetupEvent(req,secretHash,body,"code_failed","urgent","assigned_other_school",device.school_id,device);
+    return reply(409,{error:"device_assigned_other_school"});
+  }
   const row={request_secret_hash:secretHash,setup_code_id:code.id,school_id:code.school_id,device_id:device?.id??null,
     hardware_id:hardware,serial,prime_id:prime,android_id:clean(body.android_id,200),model:clean(body.model,200),status:device?"assigned":"verified"};
   const {data:session,error}=await admin.from("first_boot_sessions").insert(row).select("id,setup_code_id,school_id,device_id,hardware_id").single();
   if(error)return reply(500,{error:"session_create_failed"});
+  await recordSetupEvent(req,secretHash,body,"code_verified","info",device?"known_device":"new_device",code.school_id,device??null);
   if(device){try{return reply(200,await activateVerifiedSession(session,device))}catch{return reply(500,{error:"token_create_failed"})}}
   return reply(200,await sessionPayload(session,device));
 }
@@ -159,7 +210,21 @@ Deno.serve(async(req)=>{
   let body:Record<string,unknown>;try{body=await req.json()}catch{return reply(400,{error:"invalid_json"})}
   const secret=clean(body.request_secret,64);if(!secret||!UUID.test(secret))return reply(401,{error:"invalid_request_secret"});
   const secretHash=await digest(secret);const action=clean(body.action,32)??"request";
-  if(action==="verify_code")return verifyFirstBoot(body,secretHash);
+  if(action==="setup_event"){
+    const event=clean(body.event,32);
+    if(event!=="page_view"&&event!=="support_requested")return reply(400,{error:"invalid_setup_event"});
+    const phone=clean(body.callback_phone,16);
+    if(phone&&!PHONE.test(phone))return reply(400,{error:"invalid_phone"});
+    const since=new Date(Date.now()-15*60_000).toISOString();
+    const {count}=await security.from("setup_security_events").select("id",{count:"exact",head:true})
+      .eq("request_secret_hash",secretHash).gte("created_at",since);
+    if((count??0)>=20)return reply(429,{error:"setup_event_rate_limited"});
+    const result=await recordSetupEvent(req,secretHash,body,event,event==="support_requested"?"urgent":"info",
+      event==="support_requested"?"callback_requested":"verification_page_opened");
+    if(!result)return reply(503,{error:"setup_event_unavailable"});
+    return reply(201,{ok:true,...result});
+  }
+  if(action==="verify_code")return verifyFirstBoot(req,body,secretHash);
   if(action==="assign")return finishFirstBoot(body,secretHash,true);
   if(action==="activate")return finishFirstBoot(body,secretHash,false);
 

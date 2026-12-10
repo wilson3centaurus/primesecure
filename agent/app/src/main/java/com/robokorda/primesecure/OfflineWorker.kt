@@ -27,7 +27,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     PrimeMediaDownloads.download(applicationContext,payload,id)
                 } else if(action == "uninstall") {
                     val revision=api.rpc("device_sync_state").optLong("revision")
-                    val catalog=FactoryPreload.merge(api.rpc("device_hub")).put("_sync_revision",revision);hub.catalog=catalog
+                    val catalog=FactoryPreload.merge(applicationContext,api.rpc("device_hub")).put("_sync_revision",revision);hub.catalog=catalog
                     check(catalog.optString("status",store.lastStatus)=="active") { "App removal is available only on active school devices." }
                     val freshItems=catalog.optJSONArray("items") ?: org.json.JSONArray()
                     val items=(0 until freshItems.length()).map { freshItems.getJSONObject(it) }

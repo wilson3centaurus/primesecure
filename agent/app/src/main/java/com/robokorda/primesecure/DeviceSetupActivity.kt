@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
@@ -26,6 +27,7 @@ class DeviceSetupActivity : Activity() {
     private val api by lazy { DeviceSetupApi(this) }
     private var busy = false
     private var completingManagement = false
+    private var verificationVisitReported = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -48,6 +50,7 @@ class DeviceSetupActivity : Activity() {
             else -> studentScreen()
         }
         setContentView(FirstBootUi.screen(this, content, scroll = true))
+        if (setup.sessionId == null) reportVerificationVisit()
     }
 
     private fun verificationScreen() = FirstBootUi.centered(this, 760).apply {
@@ -65,6 +68,11 @@ class DeviceSetupActivity : Activity() {
         addView(FirstBootUi.subtitle(this@DeviceSetupActivity, if (BuildConfig.FIRST_BOOT_TEST_MODE)
             "TEST ONLY: 000000 = existing student  ·  123456 = new student"
         else "Setup codes expire shortly. Ask your school for a new code if needed.", 14f))
+        if (!BuildConfig.FIRST_BOOT_TEST_MODE) {
+            addView(FirstBootUi.space(this@DeviceSetupActivity, 8))
+            addView(FirstBootUi.subtitle(this@DeviceSetupActivity,
+                "Setup security notice: PrimeSecure reports this page visit, the Prime ID/serial, model, current Wi-Fi name when available, and the internet address observed by RoboKorda. Saved Wi-Fi passwords and precise location are not sent.", 12f))
+        }
         addView(FirstBootUi.space(this@DeviceSetupActivity, 12))
         addView(FirstBootUi.button(this@DeviceSetupActivity, "Verify") {
             val typed = code.text.toString().trim()
@@ -114,7 +122,72 @@ class DeviceSetupActivity : Activity() {
                 render()
             }
         }, LinearLayout.LayoutParams(dp(580), dp(54)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        if (!BuildConfig.FIRST_BOOT_TEST_MODE) {
+            addView(FirstBootUi.button(this@DeviceSetupActivity, "Request setup help (SOS)", true) { requestSetupHelp() },
+                LinearLayout.LayoutParams(dp(580), dp(52)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            addView(FirstBootUi.button(this@DeviceSetupActivity, "Call RoboKorda support", true) { chooseSupportNumber() },
+                LinearLayout.LayoutParams(dp(580), dp(52)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            addView(FirstBootUi.subtitle(this@DeviceSetupActivity,
+                "SOS sends a setup-support alert to RoboKorda; it is not an emergency-services call. A callback number is optional.", 12f))
+        }
         addView(FirstBootUi.button(this@DeviceSetupActivity, "Back", true) { onBackPressed() }, LinearLayout.LayoutParams(dp(580), dp(52)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    }
+
+    private fun setupIdentity(): JSONObject = DeviceInfo.collect(this).apply {
+        val stable = PrimeBookIdentity.json(this@DeviceSetupActivity)
+        stable.keys().forEach { put(it, stable.get(it)) }
+    }
+
+    private fun currentWifiName(): String? = runCatching {
+        WifiInventory.collect(this, true).optString("ssid").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun reportVerificationVisit() {
+        if (verificationVisitReported || BuildConfig.FIRST_BOOT_TEST_MODE) return
+        verificationVisitReported = true
+        scope.launch {
+            runCatching { api.setupEvent(setup.requestSecret, "page_view", setupIdentity(), wifiSsid = currentWifiName()) }
+        }
+    }
+
+    private fun chooseSupportNumber() {
+        val labels = arrayOf("Tafadzwa W. Sedze - 0787 209 882", "Rodney Mavura - 0775 009 390")
+        val numbers = arrayOf("+263787209882", "+263775009390")
+        AlertDialog.Builder(this).setTitle("Call RoboKorda support").setItems(labels) { _, index ->
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${numbers[index]}")))
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun requestSetupHelp() {
+        val phone = EditText(this).apply {
+            hint = "Optional callback number"
+            inputType = InputType.TYPE_CLASS_PHONE
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this).setTitle("Request setup help")
+            .setMessage("RoboKorda will receive a visible setup-support alert with this PrimeBook's disclosed setup information. Add a phone number only if you want a callback.")
+            .setView(phone).setNegativeButton("Cancel", null).setPositiveButton("Send alert") { _, _ ->
+                val raw = phone.text.toString().trim()
+                val normalized = raw.takeIf { it.isNotBlank() }?.let(PhoneNumbers::zimbabwe)
+                if (raw.isNotBlank() && normalized == null) {
+                    toast("Enter a valid Zimbabwe phone number, or leave it blank.")
+                    return@setPositiveButton
+                }
+                if (busy) return@setPositiveButton
+                busy = true
+                scope.launch {
+                    try {
+                        api.setupEvent(setup.requestSecret, "support_requested", setupIdentity(), normalized, currentWifiName())
+                        AlertDialog.Builder(this@DeviceSetupActivity).setTitle("Help request sent")
+                            .setMessage("RoboKorda has been alerted. Keep this PrimeBook on this screen and connected if possible.")
+                            .setPositiveButton("OK", null).show()
+                    } catch (_: Exception) {
+                        AlertDialog.Builder(this@DeviceSetupActivity).setTitle("Could not send the alert")
+                            .setMessage("Check the internet connection, then try again. You can also call RoboKorda support from this page.")
+                            .setPositiveButton("OK", null).show()
+                    } finally { busy = false }
+                }
+            }.show()
     }
 
     private fun assignmentScreen() = FirstBootUi.centered(this, 820).apply {
@@ -221,7 +294,13 @@ class DeviceSetupActivity : Activity() {
     private suspend fun enrollAndPrepare(token: String) {
         if (AdminReceiver.isDeviceOwner(this)) {
             SchoolSetupHome.makePreferred(this)
-            CheckInWorker.enroll(this, token)
+            val identity = JSONObject()
+                .put("student_name", setup.studentName ?: "Student")
+                .put("school_name", setup.schoolName ?: "Your school")
+                .put("class_form", setup.classForm?.toIntOrNull())
+                .put("class_section", setup.classSection)
+                .put("assignment_date", setup.assignmentDate)
+            CheckInWorker.enroll(this, token, identity)
             Provisioning.finishSystemSetup(this); setup.clear(); finish()
         } else {
             val reason = Provisioning.unavailableReason(this)

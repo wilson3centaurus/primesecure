@@ -73,7 +73,7 @@ class HubActivity : Activity() {
                     val store=AgentStore(this@HubActivity)
                     val id=name.substringAfter('/').removeSuffix(".jpg")
                     val item=if(store.isEnrolled&&store.lastStatus=="active")hub.items().find { it.optString("id")==id&&it.optString("kind")=="resource" } else null
-                    val file=item?.let { resource -> hub.resourceFile(resource).takeIf { it.isFile&&it.length()==resource.optLong("size") } }
+                  val file=item?.let { resource -> hub.prepareResourceFile(resource) }
                     val bytes=file?.let { LocalMediaCovers.render(it,"school:${store.deviceId}:$id:${it.lastModified()}:${it.length()}") }
                     return WebResourceResponse("image/jpeg",null,if(bytes!=null)200 else 404,if(bytes!=null)"OK" else "Unavailable",mapOf("Cache-Control" to "no-store"),java.io.ByteArrayInputStream(bytes ?: ByteArray(0)))
                 }
@@ -141,12 +141,15 @@ class HubActivity : Activity() {
                     cachedProtectedApps=runCatching { AppSafety.protectedPackages(this@HubActivity) }.getOrDefault(setOf(packageName))
                     cachedAppCount=DeviceInfo.installedApps(this@HubActivity).length();runtimeAt=System.currentTimeMillis()
                 }
-                val catalog = hub.catalog
+                // Always overlay AVB-protected factory content. This also
+                // repairs devices whose cached server catalogue predates the
+                // installed preload-aware agent and otherwise hides wallpapers.
+                val catalog = FactoryPreload.merge(applicationContext, hub.catalog)
                 val sourceItems=catalog.optJSONArray("items")?.let { rows->(0 until rows.length()).map { rows.getJSONObject(it) } } ?: emptyList()
                 val requiredPackages=InitialSetup.requiredApps(catalog,sourceItems).map { it.optString("package_name") }.toSet()
                 val items = sourceItems.map { item -> JSONObject(item.toString()).apply {
                     put("hidden", hub.hidden("item:${item.getString("id")}"))
-                    put("available", item.optString("kind") in setOf("resource","wallpaper","media") && hub.resourceFile(item).exists())
+                    put("available", item.optString("kind") in setOf("resource","wallpaper","media") && hub.resourceAvailable(item))
                     if (item.optString("kind") == "app") {
                         val pkg=item.optString("package_name")
                         val installed=runCatching { packageManager.getPackageInfo(pkg,0) }.getOrNull()
@@ -311,8 +314,8 @@ class HubActivity : Activity() {
                             Notifications.cancelSupport(this@HubActivity)
                         }
                         "chat_search" -> {
-                            val query=a.optString("query").trim();check(query.length in 2..40) { "Enter at least two username characters." }
-                            val result=withContext(Dispatchers.IO) { SupabaseApi(AgentStore(this@HubActivity)).rpc("device_chat_directory",JSONObject().put("p_query",query).put("p_limit",12),schema="primesecure") }
+                            val query=a.optString("query").trim();check(query.length <= 40) { "Search text is too long." }
+                            val result=withContext(Dispatchers.IO) { SupabaseApi(AgentStore(this@HubActivity)).rpc("device_chat_directory",JSONObject().put("p_query",query).put("p_limit",50),schema="primesecure") }
                             if(ready)web.evaluateJavascript("window.receiveChatDirectory?.(${JSONObject.quote(result.toString())})",null)
                         }
                         "chat_presence" -> {
@@ -329,6 +332,10 @@ class HubActivity : Activity() {
                             if(action=="chat_read")Notifications.cancelStudentChat(this@HubActivity)
                         }
                         "device_password" -> {
+                            if (AgentStore(this@HubActivity).isEnrolled && PasswordRecovery.status(this@HubActivity) == "ready") {
+                                toast("Device passwords are managed by your school. Contact RoboKorda Support for a reset.")
+                                return@launch
+                            }
                             PasswordRecovery.activate(this@HubActivity)
                             if(PasswordRecovery.status(this@HubActivity)=="ready") {
                                 PasswordRecovery.reset(this@HubActivity,a);toast("Device password changed. Your school can reset it if you forget it.")
@@ -393,7 +400,7 @@ class HubActivity : Activity() {
                             check(hub.catalog.optBoolean("allow_wallpaper_choice")) { "Your school has set a fixed wallpaper." }
                             val item=hub.items().find { it.optString("id")==a.getString("id") && it.optString("kind")=="wallpaper" } ?: error("Wallpaper unavailable")
                             check(!wallpaperBusy) { "A wallpaper is being applied. Please wait a moment." }
-                            if(hub.resourceFile(item).exists()) {
+                            if(hub.prepareResourceFile(item) != null) {
                                 wallpaperBusy=true
                                 try {
                                 PolicyApplier(this@HubActivity,AgentStore(this@HubActivity)).setWallpaper("hub:"+item.getString("storage_path"))
@@ -409,8 +416,9 @@ class HubActivity : Activity() {
                         "copy_resources" -> {
                             val ids=a.getJSONArray("ids");check(ids.length() in 1..100) { "Select up to 100 resources." }
                             val selected=(0 until ids.length()).map { n -> hub.items().find { it.optString("id")==ids.getString(n)&&it.optString("kind")=="resource" } ?: error("Resource unavailable") }
-                            check(selected.all { hub.resourceFile(it).isFile }) { "Save the selected resources offline before copying." }
-                            withContext(Dispatchers.IO) { selected.forEach { item -> PersonalCopies.copy(hub.resourceFile(item),item.optString("title")) } }
+                            val prepared=withContext(Dispatchers.IO) { selected.map { hub.prepareResourceFile(it) } }
+                            check(prepared.all { it?.isFile==true }) { "Save the selected resources offline before copying." }
+                            withContext(Dispatchers.IO) { selected.zip(prepared).forEach { (item,file) -> PersonalCopies.copy(file!!,item.optString("title")) } }
                             toast("Copied to Documents / PrimeSecure Copies. Your school originals are unchanged.")
                         }
                         "copy_media" -> {
@@ -431,8 +439,8 @@ class HubActivity : Activity() {
                         }
                         "resource" -> {
                             val item=hub.items().find { it.getString("id")==a.getString("id") && it.optString("kind")=="resource" } ?: error("Resource unavailable")
-                            val file=hub.resourceFile(item)
-                            if(!file.exists()) { HubSync.schedule(this@HubActivity); toast("Download queued. Keep your Primebook online.") }
+                            val file=withContext(Dispatchers.IO) { hub.prepareResourceFile(item) }
+                            if(file==null) { HubSync.schedule(this@HubActivity); toast("Download queued. Keep your Primebook online.") }
                             else openFile(file,item.optString("mime_type","application/octet-stream"))
                         }
                         "files" -> {

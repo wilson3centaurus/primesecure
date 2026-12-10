@@ -43,8 +43,23 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             val checkpoint = applicationContext.getSharedPreferences("hub-sync-scheduling", Context.MODE_PRIVATE)
             if (checkpoint.getString("device", null) != device) checkpoint.edit().clear().putString("device", device).commit()
             if (inputData.getBoolean("force", false) && runAttemptCount == 0) checkpoint.edit().remove("failures").commit()
-            val revision=api.rpc("device_sync_state").optLong("revision")
-            hub.catalog = FactoryPreload.merge(api.deviceHub()).put("_sync_revision",revision).put("catalog_fetched_at_ms", System.currentTimeMillis())
+            // Factory content is useful without the server.  Import it first and
+            // then enrich it with the live catalogue when the API is reachable.
+            // Previously the first API exception skipped this entire worker,
+            // leaving a valid factory image looking completely empty.
+            var serverAvailable = false
+            var revision = hub.catalog.optLong("_sync_revision", -1)
+            val remote = try {
+                revision = api.rpc("device_sync_state").optLong("revision")
+                api.deviceHub().also { serverAvailable = true }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                hub.syncError = Connectivity.message(e)
+                DeviceLog.event(applicationContext,"warning","download","factory_catalog_offline",e)
+                JSONObject(hub.catalog.toString())
+            }
+            hub.catalog = FactoryPreload.merge(applicationContext, remote).put("_sync_revision",revision)
+                .put("catalog_fetched_at_ms", System.currentTimeMillis())
             if (store.deviceId != device) return Result.success()
             // Do not wait for thousands of school files (or a failed item) before checking UI fixes.
             StudentUiUpdates.check(applicationContext)
@@ -52,15 +67,17 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             Notifications.studentChat(applicationContext,hub.catalog)
             val draft=hub.profileDraft;val saved=hub.catalog.optJSONObject("student_profile")
             if(draft!=null && saved!=null && tasks.pending().none { it.optString("action")=="profile" } && draft.keys().asSequence().all { draft.optString(it,"")==saved.optString(it,"").let { value->if(value=="null") "" else value } }) hub.profileDraft=null
-            val history = api.rpc("device_message_history")
-            hub.catalog = JSONObject(hub.catalog.toString()).put("replies", history.optJSONArray("replies"))
-            hub.removeMessages(history.stringSet("deleted_ids"))
-            val messages = history.optJSONArray("messages")
-            if (messages != null) for (i in 0 until messages.length()) {
-                val m = messages.getJSONObject(i)
-                hub.saveMessage(m.getString("id"), m.getJSONObject("payload"), m.getString("created_at"))
-                if (!m.isNull("acknowledged_at")) hub.acknowledge(m.getString("id"), true)
-                if (!m.isNull("seen_at")) hub.seen(m.getString("id"), true)
+            if (serverAvailable) {
+                val history = api.rpc("device_message_history")
+                hub.catalog = JSONObject(hub.catalog.toString()).put("replies", history.optJSONArray("replies"))
+                hub.removeMessages(history.stringSet("deleted_ids"))
+                val messages = history.optJSONArray("messages")
+                if (messages != null) for (i in 0 until messages.length()) {
+                    val m = messages.getJSONObject(i)
+                    hub.saveMessage(m.getString("id"), m.getJSONObject("payload"), m.getString("created_at"))
+                    if (!m.isNull("acknowledged_at")) hub.acknowledge(m.getString("id"), true)
+                    if (!m.isNull("seen_at")) hub.seen(m.getString("id"), true)
+                }
             }
             withContext(Dispatchers.Main) { MessageActivity.showPending(applicationContext) }
             MessageAckWorker.schedule(applicationContext)
@@ -76,10 +93,10 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             // Failed entries are attempted once per round, including across bounded batches.
             val pass = SetupDownloadOrder.runBoundedPass(load = {
                 currentCoroutineContext().ensureActive()
-                if (SystemClock.elapsedRealtime() - lastCatalogPoll >= 15_000) {
+                if (serverAvailable && SystemClock.elapsedRealtime() - lastCatalogPoll >= 15_000) {
                     val currentRevision = api.rpc("device_sync_state").optLong("revision")
                     if (currentRevision != hub.catalog.optLong("_sync_revision", -1)) {
-                        hub.catalog = FactoryPreload.merge(api.deviceHub()).put("_sync_revision", currentRevision).put("catalog_fetched_at_ms", System.currentTimeMillis())
+                        hub.catalog = FactoryPreload.merge(applicationContext, api.deviceHub()).put("_sync_revision", currentRevision).put("catalog_fetched_at_ms", System.currentTimeMillis())
                         SetupProgress.reportSoon(applicationContext)
                     }
                     lastCatalogPoll = SystemClock.elapsedRealtime()
@@ -106,8 +123,12 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
                 val pending = mutableListOf<SetupDownload>()
                 for (item in downloads.values) {
                     if (item.optString("kind") != "app") {
-                        val target = hub.resourceFile(item)
-                        if (target.exists() && item.optLong("size", -1) >= 0 && target.length() == item.optLong("size")) {
+                        val target = if (hub.resourceAvailable(item)) hub.prepareResourceFile(item) else hub.resourceFile(item)
+                        if (FactoryPreload.available(item)) {
+                            if (target != null && item.optString("kind") == "wallpaper") preview(item, target)
+                            continue
+                        }
+                        if (target != null && target.exists() && item.optLong("size", -1) >= 0 && target.length() == item.optLong("size")) {
                             completeCachedDownload(item, target, tasks, cachedTasks[item.getString("id")].orEmpty())
                             if (item.optString("kind") == "wallpaper") preview(item, target)
                             continue
@@ -266,8 +287,11 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
     private suspend fun install(item: JSONObject, task: String, api: SupabaseApi, store: AgentStore, hub: HubStore, tasks: HubTasks) {
-        val revision = api.rpc("device_sync_state").optLong("revision")
-        val catalog = FactoryPreload.merge(api.deviceHub()).put("_sync_revision", revision).put("catalog_fetched_at_ms", System.currentTimeMillis())
+        val factoryItem = FactoryPreload.available(item)
+        val catalog = if (factoryItem) hub.catalog else {
+            val revision = api.rpc("device_sync_state").optLong("revision")
+            FactoryPreload.merge(applicationContext, api.deviceHub()).put("_sync_revision", revision).put("catalog_fetched_at_ms", System.currentTimeMillis())
+        }
         hub.catalog = catalog
         check(catalog.optString("status", store.lastStatus) == "active") { "App installs require an active school device." }
         val fresh = catalog.optJSONArray("items") ?: org.json.JSONArray()
@@ -281,7 +305,7 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
                 queued?.optString("error")?.let { it.isNotBlank() && it != "null" } == true)) {
             tasks.update(task, "syncing")
             val installer = AppInstaller(applicationContext, store)
-            if (FactoryPreload.file(approved) != null) installer.installFactory(approved)
+            if (FactoryPreload.available(approved)) installer.installFactory(approved)
             else installer.install(task, JSONObject().put("bucket", "primesecure-hub")
                 .put("storage_path", approved.getString("storage_path")).put("hub_item_id", approved.getString("id"))
                 .put("package", approved.getString("package_name")).put("sha256", approved.optString("sha256")), task)
@@ -321,7 +345,9 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             WorkManager.getInstance(context).enqueueUniqueWork("student-hub-sync", existing,
                 OneTimeWorkRequestBuilder<HubSync>().setInputData(workDataOf("force" to (policy == HubSyncQueuePolicy.REPLACE)))
                     .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
+                    // Factory apps/books/wallpapers need no network. Remote
+                    // catalogue work handles its own retry and resumes later.
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.NOT_REQUIRED).build()).build())
         }
     }
 }

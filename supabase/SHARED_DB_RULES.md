@@ -10,6 +10,8 @@ This repository-specific copy is based on the canonical rules at
 disagree about server-wide inventory, inspect production read-only and update
 both documents before making a live change.
 
+SSH key locations, connection limits, fail2ban avoidance and the safe single-session workflow are documented in `C:\Users\XO\Desktop\robocore\docs\SERVER_SSH_AND_SHARED_SUPABASE_RUNBOOK.md`.
+
 ## Production identity
 
 | Item | Current value |

@@ -9,7 +9,14 @@ object DeviceSettingsLockdown {
     fun apply(context:Context,management:JSONObject):List<String> {
         val dpm=AdminReceiver.dpm(context);val admin=AdminReceiver.component(context);val p=prefs(context)
         val owned=p.getStringSet("owned",emptySet())!!.toMutableSet();val results=JSONObject();val problems=mutableListOf<String>()
-        val plan=SettingsLockdownRules.plan(management.optBoolean("lock_device_settings"),management.optBoolean("block_debugging_features"),management.optBoolean("lock_network_settings"),DeviceSafety.paused(context),Build.VERSION.SDK_INT)
+        val plan=SettingsLockdownRules.plan(
+            management.optBoolean("lock_device_settings"),
+            management.optBoolean("block_debugging_features"),
+            management.optBoolean("lock_network_settings"),
+            AgentStore(context).isEnrolled,
+            DeviceSafety.paused(context),
+            Build.VERSION.SDK_INT
+        )
         for((key,on) in plan) {
             try {
                 if(on) {

@@ -15,8 +15,9 @@ def require(condition,message):
     if not condition:raise RuntimeError(message)
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);parser.add_argument('--reference',type=Path,required=True);parser.add_argument('--code',type=int,required=True);parser.add_argument('--version',required=True);args=parser.parse_args()
-    require(not subprocess.check_output(['git','status','--porcelain','--','agent'],cwd=args.source,text=True).strip(),'Native source must be committed and clean')
+    parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path,required=True);parser.add_argument('--reference',type=Path,required=True);parser.add_argument('--code',type=int,required=True);parser.add_argument('--version',required=True);parser.add_argument('--allow-dirty',action='store_true',help='Build a local engineering prototype and record the dirty source state');args=parser.parse_args()
+    dirty=subprocess.check_output(['git','status','--porcelain','--','agent'],cwd=args.source,text=True).strip()
+    require(args.allow_dirty or not dirty,'Native source must be committed and clean')
     env=os.environ.copy();env['JAVA_HOME']='C:/Program Files/Android/Android Studio/jbr'
     cert=subprocess.run([str(SDK/'apksigner.bat'),'verify','--print-certs',str(args.reference)],capture_output=True,text=True,env=env)
     require(cert.returncode==0 and re.findall(r'Signer #\d+ certificate SHA-256 digest: (\w+)',cert.stdout)==[SIGNER],'Reference APK does not use installed fleet signer')
@@ -49,7 +50,7 @@ def main():
         require(archive.testzip() is None,'New APK integrity failure')
         for source in (args.source/'agent/app/src/main/assets').rglob('*'):
             if source.is_file():require(archive.read('assets/'+source.relative_to(args.source/'agent/app/src/main/assets').as_posix())==source.read_bytes(),'Bundled asset differs from frozen source')
-    report={'apk':str(target),'version_code':args.code,'version_name':args.version,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'bytes':target.stat().st_size,'signer':SIGNER,'signature_verified':True,'same_installed_fleet_signer':True,'test_only':False,'physical_device_verified':False,'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=args.source,text=True).strip()}
+    report={'apk':str(target),'version_code':args.code,'version_name':args.version,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'bytes':target.stat().st_size,'signer':SIGNER,'signature_verified':True,'same_installed_fleet_signer':True,'test_only':False,'physical_device_verified':False,'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=args.source,text=True).strip(),'dirty_engineering_source':bool(dirty),'dirty_paths':dirty.splitlines() if dirty else []}
     (REPO/'artifacts'/('verification-'+args.version+'-native.json')).write_text(json.dumps(report,indent=2));print(json.dumps(report),flush=True)
 
 if __name__=='__main__':main()
