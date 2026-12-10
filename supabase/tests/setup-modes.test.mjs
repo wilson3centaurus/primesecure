@@ -149,3 +149,9 @@ test("technician skip proves the key with a device-bound HMAC and parks new devi
   assert.match(setupFunction,/if\(unassigned\)\{\s*let factory;/);
   assert.match(setupFunction,/eq\("school_id",targetSchool\)/);
 });
+
+test("a setup visit from hardware that was already enrolled is an urgent wipe alert",()=>{
+  assert.match(setupFunction,/const wiped=eventType==="page_view"&&Boolean\(device\?\.auth_user_id\)/);
+  assert.match(setupFunction,/severity:wiped\?"urgent"/);
+  assert.match(setupFunction,/outcome:wiped\?"reset_detected":outcome/);
+});

@@ -37,7 +37,7 @@ async function database(){
     grant select on managers,supers,devices to authenticated;
   `);
   for(const f of ["20261103170000_first_boot_setup_codes.sql","20261109164344_primeid_serial_and_student_class.sql",
-    "20261110120000_setup_code_ttl.sql","20261210120000_setup_modes.sql","20261211090000_device_runtime_modes.sql"])await db.exec(read(f));
+    "20261110120000_setup_code_ttl.sql","20261210120000_setup_modes.sql","20261211090000_device_runtime_modes.sql","20261212090000_convert_private_device.sql"])await db.exec(read(f));
   return db;
 }
 async function as(db,role,user,sql,params=[]){return db.transaction(async tx=>{
@@ -111,4 +111,23 @@ test("the QR path finds the device by PrimeID, case-insensitively",async()=>{
   const {db,ids}=await fixture();
   const done=await enrol(db,ids.admin,{school:ids.school,prime:" aa:bb:cc:dd:ee:01 "});
   assert.equal(done.device_id,ids.device);
+});
+
+test("only RoboKorda converts a Private PrimeBook, into a real school, and the owner record is deleted",async()=>{
+  const {db,ids}=await fixture();
+  const privateSchool=(await db.query("select school_id from primesecure.system_schools where role='private'")).rows[0].school_id;
+  const owned=(await db.query("insert into devices(school_id,auth_user_id) values($1,$2) returning id",[privateSchool,await user(db)])).rows[0].id;
+  await db.query("insert into primesecure.device_profiles(device_id,ownership_mode,assignment_status) values($1,'private','assigned')",[owned]);
+  await db.query("insert into primesecure.private_owners(device_id,owner_name,id_number,phone_e164) values($1,'Owner Person','63-123456A78','+263771234567')",[owned]);
+  const convert=(who,school,device=owned)=>as(db,"authenticated",who,"select primesecure.staff_convert_private_device($1,$2,'Rudo Banda',2,'c') r",[device,school]).then(r=>r[0].r);
+  await assert.rejects(convert(ids.admin,ids.school),/super administrator/);
+  const boss=await user(db);await db.query("insert into supers values($1)",[boss]);
+  await assert.rejects(convert(boss,ids.factory),/system school/);
+  await assert.rejects(convert(boss,ids.school,ids.device),/not a Private PrimeBook/);
+  await convert(boss,ids.school);
+  const row=(await db.query("select school_id,student_name,class_section from devices where id=$1",[owned])).rows[0];
+  assert.deepEqual(row,{school_id:ids.school,student_name:"Rudo Banda",class_section:"C"});
+  const profile=(await db.query("select ownership_mode,assignment_status from primesecure.device_profiles where device_id=$1",[owned])).rows[0];
+  assert.deepEqual(profile,{ownership_mode:"student",assignment_status:"assigned"});
+  assert.equal((await db.query("select count(*)::int n from primesecure.private_owners where device_id=$1",[owned])).rows[0].n,0);
 });
