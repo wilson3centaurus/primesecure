@@ -11,6 +11,8 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/school-app-notices.json") return NextResponse.next();
   // Native media search authenticates its device bearer token in the route.
   if (request.nextUrl.pathname === "/api/prime-media/search") return NextResponse.next();
+  // PrimeBooks report student-set passwords with their device bearer token; the route verifies it.
+  if (request.nextUrl.pathname === "/api/password-vault") return NextResponse.next();
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
