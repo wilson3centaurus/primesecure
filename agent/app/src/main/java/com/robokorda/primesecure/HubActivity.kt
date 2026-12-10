@@ -48,6 +48,10 @@ class HubActivity : Activity() {
     private val uiTimeout: Runnable = Runnable { if (!uiConfirmed && uiDirectory != null) { StudentUiUpdates.reject(this); uiDirectory=StudentUiUpdates.begin(this); ready=false; web.loadUrl(StudentUiUpdates.ORIGIN+"index.html"); web.postDelayed(uiTimeout,10000) } }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Unassigned PrimeBooks show only the enrolment screen until a school enrols them.
+        if (DeviceOwnershipStore(this).policy(this) == OwnershipPolicy.LOCKED) {
+            startActivity(Intent(this, SchoolLauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish(); return
+        }
         if (!AgentStore(this).isEnrolled && !offlineFirstBootTest) { startActivity(Intent(this, MainActivity::class.java)); finish(); return }
         if (!offlineFirstBootTest && InitialSetup(this).pending) { startActivity(Intent(this, SetupActivity::class.java)); finish(); return }
         if (!offlineFirstBootTest) EnrollmentStartup.apply(this)

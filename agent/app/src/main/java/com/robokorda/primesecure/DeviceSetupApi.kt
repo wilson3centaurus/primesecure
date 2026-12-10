@@ -8,6 +8,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
+/** A refused device-setup request; [code] is the server's error code (empty if none). */
+internal class SetupApiException(val code:String,val status:Int,message:String):IllegalStateException(message)
+
 internal class DeviceSetupApi(context:Context) {
     private val store=AgentStore(context)
     private val json="application/json".toMediaType()
@@ -66,7 +69,7 @@ internal class DeviceSetupApi(context:Context) {
             val text=response.body?.string().orEmpty();val parsed=runCatching { JSONObject(text) }.getOrElse { JSONObject() }
             if(!response.isSuccessful) {
                 val code=parsed.optString("error")
-                error(when(code){
+                throw SetupApiException(code,response.code,when(code){
                     "invalid_request_secret" -> "This setup request is no longer valid. Restart setup or contact RoboKorda."
                     "invalid_setup_code" -> "Enter the six-digit setup code provided by your school."
                     "unknown_setup_code" -> "That setup code is invalid or has expired. Ask your school for a new code."
@@ -83,7 +86,7 @@ internal class DeviceSetupApi(context:Context) {
                     "skip_rate_limited" -> "Too many skip attempts. Wait 15 minutes and try again."
                     "factory_school_missing" -> "The server is not ready for unassigned PrimeBooks yet. Contact RoboKorda."
                     else -> parsed.optString("msg").ifBlank { parsed.optString("message") }.ifBlank { "Server request failed (${response.code})." }
-                })
+                }.toString())
             }
             parsed
         }

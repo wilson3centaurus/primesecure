@@ -156,6 +156,14 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     }
                     runCatching { SupabaseApi(store).rpc("device_battery_report", JSONObject().put("p_readings", DeviceInfo.batteryDiagnostics(context))) }
                 }
+                // Ownership mode and assignment decide which policy applies (Private, unassigned
+                // lock or school). Servers without the profile RPC keep the state saved at setup.
+                runCatching { SupabaseApi(store).rpc("device_profile", schema = "primesecure") }
+                    .onSuccess { profile ->
+                        if (DeviceOwnershipStore(context).observe(profile)) {
+                            DeviceLog.event(context, "info", "setup", "device_assigned")
+                        }
+                    }
                 context.getSharedPreferences("agent-policy", Context.MODE_PRIVATE).edit().putString("policy", policy.toString()).putString("device",store.deviceId).commit()
                 val applier = PolicyApplier(context, store)
                 store.lastPolicySummary = applier.apply(policy, suspended = status == "suspended")

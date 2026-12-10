@@ -434,8 +434,12 @@ class DeviceSetupActivity : Activity() {
                         throw IllegalStateException("The skip key was not accepted.")
                     }
                     setup.skipFailures = 0
-                    val proof = SetupSkipKey.proof(typed, setup.requestSecret)
-                    val result = api.factoryRegister(setup.requestSecret, proof, setupIdentity())
+                    val secret = setup.requestSecret
+                    val proof = SetupSkipKey.proof(typed, secret)
+                    if (!Connectivity.online(this@DeviceSetupActivity)) { skipOffline(proof, secret); return@launch }
+                    val result = try { api.factoryRegister(secret, proof, setupIdentity()) }
+                        catch (e: SetupApiException) { throw e }
+                        catch (e: Exception) { skipOffline(proof, secret); return@launch }
                     setup.setupMode = result.optString("ownership_mode").ifBlank { SetupMode.STUDENT.wire }
                     setup.schoolName = result.optString("school_name").takeIf { it.isNotBlank() }
                     setup.studentName = result.optString("student_name").takeIf { it.isNotBlank() && it != "null" }
@@ -445,6 +449,24 @@ class DeviceSetupActivity : Activity() {
                     finishAssignment(result)
                 }
             }.show()
+    }
+
+    /**
+     * Offline technician skip. Only the proof (HMAC of the key with this request secret) is kept;
+     * SkipRegistrationWorker registers the PrimeBook once online. Until then it is locked and
+     * waits on the unassigned screen.
+     */
+    private suspend fun skipOffline(proof: String, secret: String) {
+        check(AdminReceiver.isDeviceOwner(this)) { "This PrimeBook is not managed by PrimeSecure yet, so setup cannot be skipped offline." }
+        DeviceOwnershipStore(this).startSkip(proof, secret)
+        SkipRegistrationWorker.schedule(this)
+        DeviceLog.event(this, "info", "setup", "technician_skip_offline")
+        setup.clear()
+        runCatching { PolicyApplier(this, AgentStore(this)).apply(JSONObject().put("scope", "technician_skip_offline")) }
+            .onFailure { DeviceLog.event(this, "error", "setup", "technician_skip_policy_failed", it) }
+        toast("Setup skipped offline. This PrimeBook will register itself when it connects to the internet.")
+        SetupGatePolicy.releaseToPrimeOs(this)
+        finish()
     }
 
     private fun detailRow(label: String, value: String, last: Boolean = false) = LinearLayout(this).apply {

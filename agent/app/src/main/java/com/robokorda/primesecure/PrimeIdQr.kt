@@ -10,6 +10,16 @@ import java.io.ByteArrayOutputStream
 
 internal object PrimeIdQr {
     fun dataUri(value: String?): String? {
+        val bitmap = bitmap(value) ?: return null
+        val bytes = ByteArrayOutputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            output.toByteArray()
+        }
+        bitmap.recycle()
+        return "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    fun bitmap(value: String?): Bitmap? {
         val primeId = value?.trim()?.takeIf { it.length in 3..200 } ?: return null
         val matrix = QRCodeWriter().encode(
             primeId,
@@ -24,11 +34,6 @@ internal object PrimeIdQr {
         for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
             bitmap.setPixel(x, y, if (matrix[x, y]) dark else light)
         }
-        val bytes = ByteArrayOutputStream().use { output ->
-            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-            output.toByteArray()
-        }
-        bitmap.recycle()
-        return "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return bitmap
     }
 }

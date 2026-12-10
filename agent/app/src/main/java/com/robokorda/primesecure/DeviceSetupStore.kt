@@ -8,8 +8,49 @@ internal class DeviceOwnershipStore(context:Context) {
     private val prefs=context.getSharedPreferences("device-ownership",Context.MODE_PRIVATE)
     val mode:SetupMode get()=SetupMode.fromWire(prefs.getString("ownership_mode",null)) ?: SetupMode.STUDENT
     val assignmentStatus:String get()=prefs.getString("assignment_status",null) ?: "assigned"
+    val unassigned:Boolean get()=assignmentStatus=="unassigned"
+    /** Student first name waiting for the "welcome" message after a school enrols this PrimeBook. */
+    val welcomeName:String? get()=prefs.getString("welcome_name",null)
     fun save(mode:SetupMode,assignmentStatus:String){
         prefs.edit().putString("ownership_mode",mode.wire).putString("assignment_status",assignmentStatus).commit()
+    }
+    fun queueWelcome(studentName:String?){
+        prefs.edit().putString("welcome_name",studentName?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "there").commit()
+    }
+    fun welcomeShown(){prefs.edit().remove("welcome_name").commit()}
+
+    /** Offline technician skip: the HMAC proof and the request secret it was made with, kept until registered. */
+    val skipProof:String? get()=prefs.getString("skip_proof",null)
+    val skipSecret:String? get()=prefs.getString("skip_secret",null)
+    val skipPending:Boolean get()=skipProof!=null&&skipSecret!=null
+    /** Why the last registration attempt was refused for good (shown on the unassigned screen). */
+    val skipError:String? get()=prefs.getString("skip_error",null)
+    fun startSkip(proof:String,secret:String){
+        prefs.edit().putString("ownership_mode",SetupMode.STUDENT.wire).putString("assignment_status","unassigned")
+            .putString("skip_proof",proof).putString("skip_secret",secret).remove("skip_error").commit()
+    }
+    fun skipRefused(message:String){prefs.edit().putString("skip_error",message).commit()}
+    /** Abandons an offline skip that the server refused, so the full setup wizard runs again. */
+    fun cancelSkip(){
+        prefs.edit().remove("skip_proof").remove("skip_secret").remove("skip_error")
+            .remove("ownership_mode").remove("assignment_status").commit()
+    }
+    fun finishSkip(){prefs.edit().remove("skip_proof").remove("skip_secret").remove("skip_error").commit()}
+
+    fun policy(context:Context):OwnershipPolicy=
+        OwnershipPolicy.of(mode,assignmentStatus,skipPending&&!AgentStore(context).isEnrolled)
+
+    /**
+     * Applies primesecure.device_profile() from the server. Returns true when this PrimeBook
+     * just went from unassigned to assigned, and queues the welcome message for that student.
+     */
+    fun observe(profile:org.json.JSONObject):Boolean{
+        val newMode=SetupMode.fromWire(profile.optString("ownership_mode")) ?: return false
+        val newStatus=profile.optString("assignment_status").takeIf { it=="assigned"||it=="unassigned" } ?: return false
+        val welcomed=unassigned&&newStatus=="assigned"&&newMode==SetupMode.STUDENT
+        save(newMode,newStatus)
+        if(welcomed)queueWelcome(profile.optString("student_name").takeIf { it.isNotBlank()&&it!="null" })
+        return welcomed
     }
 }
 

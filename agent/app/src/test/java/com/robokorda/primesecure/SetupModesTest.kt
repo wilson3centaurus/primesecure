@@ -48,4 +48,12 @@ class SetupModesTest {
         assertEquals(SetupSkipKey.LOCKOUT_MS, SetupSkipKey.lockoutRemaining(5, now, now))
         assertEquals(0L, SetupSkipKey.lockoutRemaining(5, now, now + SetupSkipKey.LOCKOUT_MS))
     }
+
+    @Test fun ownershipPolicyLocksUnassignedAndSkippedDevicesOnly() {
+        assertEquals(OwnershipPolicy.SCHOOL, OwnershipPolicy.of(SetupMode.STUDENT, "assigned", false))
+        assertEquals(OwnershipPolicy.SCHOOL, OwnershipPolicy.of(SetupMode.STAFF, "assigned", false))
+        assertEquals(OwnershipPolicy.PRIVATE, OwnershipPolicy.of(SetupMode.PRIVATE, "assigned", false))
+        assertEquals(OwnershipPolicy.LOCKED, OwnershipPolicy.of(SetupMode.STUDENT, "unassigned", false))
+        assertEquals("an offline skip stays locked until registered", OwnershipPolicy.LOCKED, OwnershipPolicy.of(SetupMode.PRIVATE, "assigned", true))
+    }
 }

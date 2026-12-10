@@ -40,8 +40,11 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         prefs.getString("policy", null)?.takeIf { prefs.getString("device", null) == store.deviceId }
     }) { saved -> saved?.let { withContext(Dispatchers.IO) { applyUnlocked(JSONObject(it), store.lastStatus == "suspended") } } }
 
-    private suspend fun applyUnlocked(policy: JSONObject, suspended: Boolean): String {
+    private suspend fun applyUnlocked(serverPolicy: JSONObject, suspended: Boolean): String {
         if (!AdminReceiver.isDeviceOwner(context)) return "Not Device Owner — policy not applied"
+        // Private and unassigned PrimeBooks use fixed built-in policies instead of their system school's.
+        val ownership = DeviceOwnershipStore(context).policy(context)
+        val policy = ownershipPolicy(serverPolicy, ownership)
 
         val problems = mutableListOf<String>()
         dpm.setUninstallBlocked(admin, context.packageName, true)
@@ -112,7 +115,8 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
                 // Factory apps are part of the signed school image.  A strict
                 // server allow-list must not hide one immediately after the
                 // offline installer succeeds; optional apps remain uninstallable.
-                allowed = policy.stringSet("allowed_apps") + FactoryPreload.appPackages(context),
+                allowed = policy.stringSet("allowed_apps") +
+                    if (ownership == OwnershipPolicy.LOCKED) emptySet() else FactoryPreload.appPackages(context),
                 hideSettings = hideSettings || suspended,
                 allowListOnly = suspended || management.optBoolean("approved_apps_only"),
             )
@@ -121,6 +125,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         hiddenCount=store.hiddenByUs.size+store.suspendedByUs.size
         attempt("required app protection") { applyRequiredApps() }
         attempt("school launcher") { SchoolSetupHome.makePreferred(context) }
+        attempt("PrimeSecure icon") { PrimeSecureIcon.setVisible(context, ownership != OwnershipPolicy.PRIVATE) }
         // Mandatory school recovery: re-arm the escrow token on every policy pass (offline-safe).
         if (AgentStore(context).isEnrolled) attempt("password recovery") { PasswordRecovery.prepare(context) }
         attempt("preferred viewers") { PreferredViewers.apply(context,management) }
@@ -129,6 +134,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
 
         val summary = buildString {
             if (suspended) append("SUSPENDED · ")
+            if (ownership != OwnershipPolicy.SCHOOL) append(ownership.name).append(" · ")
             append("Policy: ").append(policy.optString("scope", "none"))
             append(" · wallpaper ").append(if (wallpaperUrl != null) "set" else "unmanaged")
             if (lockWallpaper) append(" (locked)")
@@ -142,6 +148,26 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         DeviceLog.state(context,"policy","policy","policy_applied",JSONObject()
             .put("strict",management.optBoolean("approved_apps_only")).put("hidden",store.hiddenByUs.size).put("suspended",store.suspendedByUs.size))
         return summary
+    }
+
+    /**
+     * PRIVATE: owner's PrimeBook. Nothing blocked except what the agent itself needs (Settings reset
+     * stays blocked for enrolled devices, as disclosed at setup).
+     * LOCKED: unassigned. Only PrimeSecure is visible; Settings, installs, USB, Bluetooth and reset are blocked.
+     */
+    private fun ownershipPolicy(server: JSONObject, ownership: OwnershipPolicy): JSONObject = when (ownership) {
+        OwnershipPolicy.SCHOOL -> server
+        OwnershipPolicy.PRIVATE -> JSONObject().put("scope", "private_primebook").put("block_installs", false)
+            .put("allow_wallpaper_choice", true)
+            .put("hub_management", JSONObject().put("lock_device_settings", false)
+                .put("block_usb_storage", false).put("block_usb_transfer", false))
+        OwnershipPolicy.LOCKED -> JSONObject().put("scope", "unassigned_primebook").put("block_installs", true)
+            .put("hide_settings", true).put("allowed_apps", JSONArray())
+            .put("hub_management", JSONObject().put("lock_device_settings", true)
+                .put("block_usb_storage", true).put("block_usb_transfer", true)
+                .put("block_bluetooth", true).put("block_bluetooth_transfer", true)
+                .put("block_factory_reset", true).put("block_add_users", true).put("block_user_switch", true)
+                .put("approved_apps_only", true).put("approved_packages", JSONArray()))
     }
 
     private fun restrict(key: String, on: Boolean) {
@@ -312,6 +338,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
     /** Called from the debug "release" button and, later, the retire command. */
     fun undoAll() {
         runCatching { SchoolSetupHome.clearPreferred(context) }
+        runCatching { PrimeSecureIcon.setVisible(context, true) }
         runCatching { PreferredViewers.clear(context) }
         val requiredPrefs=context.getSharedPreferences("required-app-protection",Context.MODE_PRIVATE)
         requiredPrefs.getStringSet("packages",emptySet())!!.toSet().forEach { pkg -> runCatching { dpm.setUninstallBlocked(admin,pkg,false) } }

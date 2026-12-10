@@ -20,12 +20,29 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** Minimal school HOME: setup gate before enrollment, two safe destinations after it. */
 class SchoolLauncherActivity : Activity() {
     private val navy = Color.rgb(17, 41, 91)
     private val blue = Color.rgb(45, 112, 238)
     private val muted = Color.rgb(89, 105, 133)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val handler = Handler(Looper.getMainLooper())
+    // Six-digit enrolment code shown on an unassigned PrimeBook; refreshed before it expires.
+    private var enrolmentCode: String? = null
+    private var enrolmentCodeUntil = 0L
+    private var enrolmentCodeLoading = false
+    private val unassignedTick = object : Runnable {
+        override fun run() { if (!isFinishing) render() }
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -64,6 +81,17 @@ class SchoolLauncherActivity : Activity() {
         window.decorView.post {
             SetupGatePolicy.reconcileAfterEnrollment(this)
         }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(unassignedTick)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(unassignedTick)
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -142,6 +170,10 @@ class SchoolLauncherActivity : Activity() {
      */
     private fun renderDesktop() {
         SetupGatePolicy.leaveSetupFullscreen(this)
+        handler.removeCallbacks(unassignedTick)
+        val ownership = DeviceOwnershipStore(this).policy(this)
+        if (ownership == OwnershipPolicy.LOCKED) { renderUnassigned(); return }
+        val privateBook = ownership == OwnershipPolicy.PRIVATE
 
         val root = FrameLayout(this).apply {
             background = runCatching { WallpaperManager.getInstance(this@SchoolLauncherActivity).drawable }
@@ -174,7 +206,8 @@ class SchoolLauncherActivity : Activity() {
                     .putExtra("offline_first_boot_welcome", SetupGatePolicy.offlineTestComplete(this@SchoolLauncherActivity)))
             }
         }
-        root.addView(shortcut, FrameLayout.LayoutParams(dp(166), dp(142), Gravity.TOP or Gravity.START).apply {
+        // Private PrimeBooks: PrimeSecure is not pinned (its app icon is hidden too).
+        if (!privateBook) root.addView(shortcut, FrameLayout.LayoutParams(dp(166), dp(142), Gravity.TOP or Gravity.START).apply {
             leftMargin = dp(42)
             topMargin = dp(38)
         })
@@ -185,17 +218,129 @@ class SchoolLauncherActivity : Activity() {
             Color.WHITE,
             true,
         ).apply {
-            gravity = Gravity.END
+            gravity = if (privateBook) Gravity.START else Gravity.END
             setTextIsSelectable(true)
             setShadowLayer(5f, 0f, 2f, Color.BLACK)
             contentDescription = "Prime ID"
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END).apply {
+            Gravity.BOTTOM or if (privateBook) Gravity.START else Gravity.END).apply {
+            leftMargin = dp(26)
             rightMargin = dp(26)
             bottomMargin = dp(62)
         })
 
         setContentView(root)
+        showWelcomeIfDue()
+    }
+
+    /** Shown once after a school enrols this PrimeBook from the dashboard. */
+    private fun showWelcomeIfDue() {
+        val ownership = DeviceOwnershipStore(this)
+        val name = ownership.welcomeName ?: return
+        ownership.welcomeShown()
+        AlertDialog.Builder(this)
+            .setTitle("Welcome, $name!")
+            .setMessage("You asked and we listened. This PrimeBook is now yours and set up for your school. Open PrimeSecure to find your books, apps and class work.")
+            .setPositiveButton("Let's go", null)
+            .show()
+    }
+
+    /**
+     * An unassigned PrimeBook (technician skip, or finished without a student). Everything except
+     * PrimeSecure stays locked; a school enrols it from the dashboard with the QR code or the
+     * six-digit code, and the next check-in unlocks it.
+     */
+    private fun renderUnassigned() {
+        val ownership = DeviceOwnershipStore(this)
+        val store = AgentStore(this)
+        val primeId = WifiInventory.primeId(this)
+        val online = Connectivity.online(this)
+        val now = System.currentTimeMillis()
+        if (store.isEnrolled && online && !enrolmentCodeLoading && (enrolmentCode == null || enrolmentCodeUntil - now < 60_000)) {
+            enrolmentCodeLoading = true
+            scope.launch {
+                runCatching { SupabaseApi(store).rpc("device_enrolment_code", schema = "primesecure") }
+                    .onSuccess { result ->
+                        enrolmentCode = result.optString("code").takeIf { it.matches(Regex("^[0-9]{6}$")) }
+                        enrolmentCodeUntil = System.currentTimeMillis() + 14 * 60_000L
+                    }
+                    .onFailure { DeviceLog.event(this@SchoolLauncherActivity, "warning", "setup", "enrolment_code_failed", it) }
+                enrolmentCodeLoading = false
+                if (!isFinishing) render()
+            }
+        }
+        val code = enrolmentCode?.takeIf { enrolmentCodeUntil > now }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(34), dp(30), dp(34), dp(30))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(239, 247, 255), Color.WHITE, Color.rgb(222, 237, 255)))
+        }
+        root.addView(text("This PrimeBook is waiting for its student", 28f, navy, true).apply { gravity = Gravity.CENTER })
+        root.addView(space(8))
+        val skipError = ownership.skipError
+        val explanation = when {
+            skipError != null -> "Registration was refused: $skipError Restart setup to register this PrimeBook with a school code."
+            ownership.skipPending && !store.isEnrolled -> "Setup was skipped without internet. Connect to Wi-Fi and this PrimeBook will register itself, then show its enrolment code."
+            code == null && !online -> "Connect to Wi-Fi to show the enrolment code."
+            else -> "Ask your school's PrimeSecure administrator to enrol it from the dashboard: scan the QR code, or type the six-digit code."
+        }
+        root.addView(text(explanation, 16f, muted).apply { gravity = Gravity.CENTER })
+        root.addView(space(18))
+
+        val payload = buildString {
+            append("primesecure:enrol?prime_id=").append(android.net.Uri.encode(primeId ?: ""))
+            if (code != null) append("&code=").append(code)
+        }
+        if (primeId != null && store.isEnrolled) PrimeIdQr.bitmap(payload)?.let { qr ->
+            root.addView(ImageView(this).apply {
+                setImageBitmap(qr)
+                contentDescription = "Enrolment QR code"
+                background = rounded(Color.WHITE, 18, Color.rgb(198, 219, 247))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }, LinearLayout.LayoutParams(dp(230), dp(230)))
+            root.addView(space(14))
+        }
+        if (code != null) {
+            root.addView(text("${code.substring(0, 3)} ${code.substring(3)}", 40f, navy, true).apply {
+                gravity = Gravity.CENTER
+                letterSpacing = .08f
+                contentDescription = "Enrolment code ${code.toCharArray().joinToString(" ")}"
+            })
+            root.addView(text("The code changes every 15 minutes.", 12f, muted).apply { gravity = Gravity.CENTER })
+        } else if (enrolmentCodeLoading) {
+            root.addView(text("Getting an enrolment code...", 14f, muted).apply { gravity = Gravity.CENTER })
+        }
+        root.addView(space(20))
+
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        actions.addView(action("Wi-Fi") {
+            startActivity(Intent(this, SetupWifiActivity::class.java).putExtra(SetupWifiActivity.EXTRA_RETURN_HOME, true))
+        }, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(12) })
+        actions.addView(action("Check now") {
+            if (ownership.skipPending && !store.isEnrolled) SkipRegistrationWorker.schedule(this)
+            if (store.isEnrolled) CheckInWorker.runNow(this)
+            enrolmentCode = null
+            render()
+        }, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (skipError != null) actions.addView(action("Restart setup") {
+            AlertDialog.Builder(this).setTitle("Restart setup?")
+                .setMessage("This PrimeBook goes back to the setup wizard. You will need a setup code from the school or RoboKorda.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restart setup") { _, _ -> ownership.cancelSkip(); showMandatorySetup("technician_skip_cancelled") }
+                .show()
+        }, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
+        root.addView(actions)
+        root.addView(space(20))
+        root.addView(text("Prime ID ${primeId ?: "pending"}  •  Apps, Settings, USB and Bluetooth stay locked until a school enrols this PrimeBook.", 12f, muted).apply {
+            gravity = Gravity.CENTER
+            setTextIsSelectable(true)
+        })
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+        // Picks up the assignment (and a fresh code) without anyone touching the screen.
+        handler.postDelayed(unassignedTick, 30_000)
     }
 
     private fun renderSetup(root: LinearLayout) {
