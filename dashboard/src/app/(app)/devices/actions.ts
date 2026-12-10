@@ -6,6 +6,7 @@ import { canManage, getCurrentSchool, requireStaff } from "@/lib/auth";
 import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { FormState } from "@/lib/types";
+import { storePassword, vaultConfigured } from "@/lib/password-vault";
 
 export type AddDevicesState = (NonNullable<FormState> & { created?: { id: string; name: string; token: string }[] }) | undefined;
 
@@ -177,7 +178,10 @@ export async function resetDevicePassword(_prev:FormState,form:FormData):Promise
  const {data:pending}=await ctx.supabase.from('commands').select('id').eq('device_id',id).eq('type','reset_password').in('status',['pending','delivered']);
  if(pending?.length)return {error:'A password reset is already waiting for this device.'};
  const {error}=await ctx.supabase.from('commands').insert({device_id:id,type:'reset_password',payload:{password,expires_at:new Date(Date.now()+30*60000).toISOString()},created_by:staff.id});
- if(error)return {error:error.message};revalidatePath(`/devices/${id}`);return {ok:'Reset queued for 30 minutes. Tell the student the temporary password after the command succeeds. It is removed from the command when acknowledged.'};
+ if(error)return {error:error.message};
+ // Keep an encrypted copy for RoboKorda's protected reveal (never plaintext in the database).
+ if(vaultConfigured())await storePassword(id,password,'dashboard_reset',staff.id).catch((e)=>console.error('password vault write failed',e));
+ revalidatePath(`/devices/${id}`);return {ok:'Reset queued for 30 minutes. Tell the student the temporary password after the command succeeds. It is removed from the command when acknowledged.'};
 }
 
 export async function setDeviceStatus(_prev: FormState, formData: FormData): Promise<FormState> {

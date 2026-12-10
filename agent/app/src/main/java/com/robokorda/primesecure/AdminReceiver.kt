@@ -26,6 +26,24 @@ class AdminReceiver : DeviceAdminReceiver() {
             .apply { bundle?.getString("token")?.takeIf { it.isNotBlank() }?.let { putExtra("token", it) } })
     }
 
+    /**
+     * A screen lock PrimeSecure did not set (a PIN chosen in Settings) is removed again on school
+     * PrimeBooks, so the school can always recover the device. Private PrimeBooks are left alone.
+     */
+    override fun onPasswordChanged(context: Context, intent: Intent, user: android.os.UserHandle) {
+        super.onPasswordChanged(context, intent, user)
+        if (PasswordChangeGuard.consumeExpected(context)) return
+        if (!isDeviceOwner(context) || !AgentStore(context).isEnrolled || DeviceOwnershipStore.isPrivate(context)) return
+        val token = runCatching { BootRecovery.load(context)?.optString("token") }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+        PasswordChangeGuard.expect(context)
+        val reverted = runCatching {
+            dpm(context).resetPasswordWithToken(component(context), null, android.util.Base64.decode(token, android.util.Base64.NO_WRAP), 0)
+        }.getOrDefault(false)
+        DeviceLog.record(context, if (reverted) "warning" else "error", "policy", if (reverted) "settings_password_reverted" else "settings_password_revert_failed")
+        if (reverted) Notifications.schoolSync(context, "Screen lock removed",
+            "PrimeBook passwords are set by your school so they can be recovered. Ask your school to set one for you.")
+    }
+
     override fun onLockTaskModeEntering(context: Context, intent: Intent, pkg: String) {
         super.onLockTaskModeEntering(context, intent, pkg)
         SetupGatePolicy.record(context, "lock_task_entering:$pkg")

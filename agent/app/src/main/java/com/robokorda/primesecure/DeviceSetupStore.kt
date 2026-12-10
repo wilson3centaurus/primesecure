@@ -5,6 +5,10 @@ import java.util.UUID
 
 /** Ownership mode and assignment status recorded at enrollment; survives DeviceSetupStore.clear(). */
 internal class DeviceOwnershipStore(context:Context) {
+    companion object {
+        /** Safe before the first unlock (credential storage unavailable): then assumes not Private. */
+        fun isPrivate(context:Context)=runCatching { DeviceOwnershipStore(context).mode==SetupMode.PRIVATE }.getOrDefault(false)
+    }
     private val prefs=context.getSharedPreferences("device-ownership",Context.MODE_PRIVATE)
     val mode:SetupMode get()=SetupMode.fromWire(prefs.getString("ownership_mode",null)) ?: SetupMode.STUDENT
     val assignmentStatus:String get()=prefs.getString("assignment_status",null) ?: "assigned"
