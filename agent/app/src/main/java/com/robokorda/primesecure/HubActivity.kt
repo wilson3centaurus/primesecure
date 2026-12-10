@@ -337,7 +337,7 @@ class HubActivity : Activity() {
                         }
                         "device_password" -> {
                             if (AgentStore(this@HubActivity).isEnrolled && PasswordRecovery.status(this@HubActivity) == "ready") {
-                                toast("Device passwords are managed by your school. Contact RoboKorda Support for a reset.")
+                                toast("Password changes are not available here.")
                                 return@launch
                             }
                             PasswordRecovery.activate(this@HubActivity)

@@ -31,16 +31,20 @@ class DeviceSetupActivity : Activity() {
     private var schools: List<Pair<String, String>>? = null
     private var schoolsLoading = false
     private val mode: SetupMode? get() = SetupMode.fromWire(setup.setupMode) ?: if (BuildConfig.FIRST_BOOT_TEST_MODE) SetupMode.STUDENT else null
-    private val skipAvailable get() = !BuildConfig.FIRST_BOOT_TEST_MODE && BuildConfig.SETUP_SKIP_HASH.length == 64
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (AgentStore(this).isEnrolled) { openPreparation(); return }
         if (BuildConfig.FIRST_BOOT_TEST_MODE && setup.sessionId != null &&
             setup.sessionId?.startsWith("offline-test-") != true) setup.clear()
-        render(); SetupGatePolicy.enter(this); completeManagedSetup(intent)
+        render(); SetupGatePolicy.enter(this); completeManagedSetup(intent); skipIfAsked(intent)
     }
-    override fun onNewIntent(value: Intent) { super.onNewIntent(value); intent = value; SetupGatePolicy.enter(this); completeManagedSetup(value) }
+    override fun onNewIntent(value: Intent) { super.onNewIntent(value); intent = value; SetupGatePolicy.enter(this); completeManagedSetup(value); skipIfAsked(value) }
+    /** Opened from the Wi-Fi screen's "Technician skip": ask for the key straight away (works offline). */
+    private fun skipIfAsked(value: Intent?) {
+        if (value?.getBooleanExtra(EXTRA_SKIP, false) != true || !skipAvailable) return
+        value.removeExtra(EXTRA_SKIP); askSkipKey(fromWifi = !Connectivity.online(this))
+    }
     override fun onResume() { super.onResume(); if (!AgentStore(this).isEnrolled) SetupGatePolicy.enter(this) }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) SetupGatePolicy.configureLikeRequiredNotice(this) }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
@@ -413,7 +417,7 @@ class DeviceSetupActivity : Activity() {
         enrollAndPrepare(setup.enrollmentKey!!)
     }
 
-    private fun askSkipKey() {
+    private fun askSkipKey(fromWifi: Boolean = false) {
         val remaining = SetupSkipKey.lockoutRemaining(setup.skipFailures, setup.skipLastFailureAt, System.currentTimeMillis())
         if (remaining > 0) { toast("Too many skip attempts. Try again in ${(remaining / 60_000) + 1} minutes."); return }
         val key = EditText(this).apply {
@@ -422,7 +426,9 @@ class DeviceSetupActivity : Activity() {
         }
         AlertDialog.Builder(this).setTitle("Technician skip")
             .setMessage("For RoboKorda technicians. The PrimeBook is registered with no student and stays locked until a school enrols one. A device that is already registered gets its existing assignment back.")
-            .setView(key).setNegativeButton("Cancel", null).setPositiveButton("Skip setup") { _, _ ->
+            .setView(key).setNegativeButton("Cancel") { _, _ -> if (fromWifi) onBackPressed() }
+            .setOnCancelListener { if (fromWifi) onBackPressed() }
+            .setPositiveButton("Skip setup") { _, _ ->
                 val typed = key.text.toString()
                 key.setText("")
                 if (busy) return@setPositiveButton
@@ -564,4 +570,10 @@ class DeviceSetupActivity : Activity() {
     } ?: "Recorded by the school"
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
     private fun dp(value: Int) = FirstBootUi.dp(this, value)
+
+    companion object {
+        const val EXTRA_SKIP = "technician_skip"
+        val skipAvailable get() = !BuildConfig.FIRST_BOOT_TEST_MODE && BuildConfig.SETUP_SKIP_HASH.length == 64
+    }
+
 }

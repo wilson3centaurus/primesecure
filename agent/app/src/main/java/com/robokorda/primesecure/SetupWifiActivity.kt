@@ -82,6 +82,14 @@ class SetupWifiActivity : Activity() {
             else Toast.makeText(this, "Connect to Wi-Fi before continuing.", Toast.LENGTH_LONG).show()
         }
         actions.addView(next, LinearLayout.LayoutParams(dp(210), dp(52))); body.addView(actions)
+        // Technicians can skip setup before any Wi-Fi is available; the PrimeBook registers itself later.
+        if (!returnHome && DeviceSetupActivity.skipAvailable) {
+            body.addView(FirstBootUi.space(this, 10))
+            body.addView(FirstBootUi.button(this, "Technician skip", true) {
+                startActivity(Intent(this, DeviceSetupActivity::class.java).putExtra(DeviceSetupActivity.EXTRA_SKIP, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish()
+            }, LinearLayout.LayoutParams(dp(210), dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        }
         setContentView(FirstBootUi.screen(this, body, scroll = true))
     }
 

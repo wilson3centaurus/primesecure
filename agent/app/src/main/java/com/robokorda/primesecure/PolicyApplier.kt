@@ -45,6 +45,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         // Private and unassigned PrimeBooks use fixed built-in policies instead of their system school's.
         val ownership = DeviceOwnershipStore(context).policy(context)
         val policy = ownershipPolicy(serverPolicy, ownership)
+        SettingsLockGuard.applySupportMessages(context, ownership == OwnershipPolicy.PRIVATE)
 
         val problems = mutableListOf<String>()
         dpm.setUninstallBlocked(admin, context.packageName, true)
