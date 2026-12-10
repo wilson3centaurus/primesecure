@@ -74,6 +74,8 @@ class AgentService : Service() {
                     }
                 }
             }.also { cm.registerDefaultNetworkCallback(it) }
+            // School PrimeBooks: cover Settings' screen-lock screens (no Android 11 restriction exists).
+            SettingsLockGuard.start(this@AgentService, scope)
             scope.launch {
                 runCatching { PolicyApplier(this@AgentService,store).applyCached() }
             }

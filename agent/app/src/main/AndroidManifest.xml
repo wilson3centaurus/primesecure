@@ -255,6 +255,9 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Device management: keeps the school's MDM connection open to receive commands" />
         </service>
+        <activity android:name=".ManagedPasswordNoticeActivity" android:exported="false" android:excludeFromRecents="true"
+            android:noHistory="true" android:taskAffinity="com.robokorda.primesecure.notice"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".OfflineUnlockActivity" android:exported="false" android:directBootAware="true"
             android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
