@@ -20,3 +20,18 @@ class FactoryAppChoiceRulesTest {
         assertEquals("com.x", FactoryAppChoiceRules.cleanTitle("", "com.x"))
     }
 }
+
+class FactoryAllowListTest {
+    @Test fun onlyStudentSchoolPrimeBooksUseFactoryAppsAsAnAllowList() {
+        assertTrue(AppVisibilityRules.factoryAllowList(OwnershipPolicy.SCHOOL, SetupMode.STUDENT))
+        assertFalse(AppVisibilityRules.factoryAllowList(OwnershipPolicy.SCHOOL, SetupMode.STAFF))
+        assertFalse(AppVisibilityRules.factoryAllowList(OwnershipPolicy.PRIVATE, SetupMode.PRIVATE))
+        assertFalse(AppVisibilityRules.factoryAllowList(OwnershipPolicy.LOCKED, SetupMode.STUDENT))
+    }
+    @Test fun privateKeepsOwnerInstalledAppsVisible() {
+        val hidden = AppVisibilityRules.hiddenPackages(requested = emptySet(), allowed = emptySet(),
+            launchable = setOf("com.floydwiz.primestore", "org.videolan.vlc"), previouslyRestricted = setOf("com.floydwiz.primestore"),
+            protected = emptySet(), allowListOnly = false)
+        assertTrue(hidden.isEmpty())
+    }
+}
