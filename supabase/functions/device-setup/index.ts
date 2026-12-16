@@ -33,11 +33,16 @@ function requestedMode(body:Record<string,unknown>){
   const mode=clean(body.setup_mode,16)?.toLowerCase()??"student";
   return MODES.has(mode)?mode:null;
 }
-// Codes without a purpose row predate setup modes and are Student codes.
-async function codePurpose(codeId:string){
+// Codes without a purpose row were issued by the legacy RPC (older authenticator builds).
+// Their type follows the school they belong to: a code for Private PrimeBooks or
+// RoboKorda HQ is a Private or Staff code; any other school's code is a Student code.
+async function codePurpose(codeId:string,schoolId:string){
   const {data,error}=await security.from("setup_code_purposes").select("purpose").eq("setup_code_id",codeId).maybeSingle();
   if(error)throw error;
-  return (data?.purpose as string|undefined)??"student";
+  if(data?.purpose)return data.purpose as string;
+  const {data:system,error:systemError}=await security.from("system_schools").select("role").eq("school_id",schoolId).maybeSingle();
+  if(systemError)throw systemError;
+  return system?.role==="private"||system?.role==="staff"?system.role as string:"student";
 }
 // Devices without a profile row are legacy, assigned Student devices.
 async function deviceProfile(deviceId:string){
@@ -159,7 +164,7 @@ async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHas
     .select("id,setup_code_id,school_id,device_id,hardware_id,expires_at").eq("request_secret_hash",secretHash)
     .gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(existing){
-    let purpose;try{purpose=await codePurpose(existing.setup_code_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+    let purpose;try{purpose=await codePurpose(existing.setup_code_id,existing.school_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
     if(purpose!==mode)return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
     const payload=await sessionPayload(existing,null,mode);
     if(existing.device_id&&payload.assignment_state==="assigned"){
@@ -185,7 +190,7 @@ async function verifyFirstBoot(req:Request,body:Record<string,unknown>,secretHas
     return reply(409,{error:"setup_code_in_use"});
   }
   // A code unlocks one setup type: a Student code can never set up a Private device.
-  let purpose;try{purpose=await codePurpose(code.id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+  let purpose;try{purpose=await codePurpose(code.id,code.school_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
   if(purpose!==mode){
     await recordSetupEvent(req,secretHash,body,"code_failed","warning","purpose_mismatch",code.school_id);
     return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
@@ -226,7 +231,7 @@ async function finishFirstBoot(body:Record<string,unknown>,secretHash:string,ass
     .eq("id",id).eq("request_secret_hash",secretHash).gt("expires_at",new Date().toISOString()).maybeSingle();
   if(error)return reply(500,{error:"session_lookup_failed"});if(!session)return reply(404,{error:"unknown_session"});
   const mode=requestedMode(body);if(!mode)return reply(400,{error:"invalid_setup_mode"});
-  let purpose;try{purpose=await codePurpose(session.setup_code_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
+  let purpose;try{purpose=await codePurpose(session.setup_code_id,session.school_id)}catch{return reply(500,{error:"setup_code_lookup_failed"})}
   if(purpose!==mode)return reply(409,{error:"code_purpose_mismatch",code_purpose:purpose});
   let deviceId=session.device_id as string|null;
   let student:string|null=null;
