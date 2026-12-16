@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 internal enum class SetupMode(val wire: String, val label: String, val description: String) {
     STUDENT("student", "Student", "A school PrimeBook for a student, with the school's rules."),
     PRIVATE("private", "Private", "A personally owned PrimeBook. All PrimeBook apps stay available."),
-    STAFF("staff", "RoboKorda System", "A RoboKorda staff PrimeBook, with the same rules as a student.");
+    STAFF("staff", "RoboKorda System", "A RoboKorda staff PrimeBook. All PrimeBook apps stay available.");
 
     companion object {
         fun fromWire(value: String?): SetupMode? = entries.firstOrNull { it.wire == value }

@@ -238,9 +238,12 @@ internal object SetupGatePolicy {
         if (!DeviceSettingsLockdown.owns(context, UserManager.DISALLOW_DEBUGGING_FEATURES)) {
             runCatching { dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES) }
         }
+        // Private and RoboKorda staff PrimeBooks keep these apps; this also restores them on
+        // PrimeBooks that an older agent hid them on.
+        val hide = ManualAppHides.defaultsFor(runCatching { DeviceOwnershipStore(context).mode }.getOrDefault(SetupMode.STUDENT)).isNotEmpty()
         ManualAppHides.safeSystemHides.forEach { pkg ->
             if (runCatching { context.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.isSuccess) {
-                runCatching { dpm.setApplicationHidden(admin, pkg, true) }
+                runCatching { dpm.setApplicationHidden(admin, pkg, hide) }
             }
         }
         record(context, "managed_student_baseline")

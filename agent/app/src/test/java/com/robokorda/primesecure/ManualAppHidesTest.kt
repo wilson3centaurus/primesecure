@@ -43,4 +43,9 @@ class ManualAppHidesTest {
     @Test fun arbitraryFirmwareAndSettingsNeverBecomeExceptions() {
         assertTrue(ManualAppHides.firmwareExceptions(setOf("oem.login","com.android.settings","com.google.android.gms","com.android.documentsui"),emptySet(),true,true,500000).isEmpty())
     }
+    @Test fun privateAndStaffKeepEveryPrimeBookAppStudentsDoNot() {
+        assertTrue(ManualAppHides.defaultsFor(SetupMode.PRIVATE).isEmpty())
+        assertTrue(ManualAppHides.defaultsFor(SetupMode.STAFF).isEmpty())
+        assertEquals(ManualAppHides.firmwareDefaults, ManualAppHides.defaultsFor(SetupMode.STUDENT))
+    }
 }

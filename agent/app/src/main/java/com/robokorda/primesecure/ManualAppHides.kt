@@ -37,6 +37,8 @@ internal object ManualAppHides {
         "com.floydwiz.myprimebook" to setOf("com.floydwiz.myprimebook"),
         "com.android.deskclock" to setOf("com.android.deskclock","com.google.android.deskclock","com.floydwiz.clock"),
     )
+    /** Private and RoboKorda staff PrimeBooks keep every PrimeBook app (YouTube, Google, app stores, browser...). */
+    fun defaultsFor(mode:SetupMode):Set<String> = if(mode==SetupMode.PRIVATE||mode==SetupMode.STAFF) emptySet() else firmwareDefaults
     /** System packages deliberately allowed to stay hidden on the school image. */
     val safeSystemHides:Set<String> get()=expanded(firmwareDefaults)
     fun expanded(requested:Set<String>):Set<String> = requested + groups.filterKeys { it in requested }.values.flatten()
