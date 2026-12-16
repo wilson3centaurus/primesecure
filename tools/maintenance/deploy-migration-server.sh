@@ -43,7 +43,11 @@ env_file="/root/supabase/docker/.env"
 ANON_KEY="$(sed -n 's/^ANON_KEY=//p' "$env_file" | tail -n 1 | tr -d '\r' | sed 's/^"//;s/"$//')"
 [[ -n "$ANON_KEY" ]] || fail "ANON_KEY missing (not printed)"
 pub="$(curl -sS -o /dev/null -w '%{http_code}' "$API_URL/rest/v1/schools?select=id&limit=1" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY")"
-ps="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/rest/v1/rpc/${FUNCTIONS[0]}" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Content-Profile: primesecure' -H 'content-type: application/json' --data '{}')"
+ps=""
+for f in "${FUNCTIONS[@]}"; do # a function that takes parameters answers 404 to an empty call; any refusal proves exposure
+  ps="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/rest/v1/rpc/$f" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Content-Profile: primesecure' -H 'content-type: application/json' --data '{}')"
+  [[ "$ps" =~ ^(401|403)$ ]] && break
+done
 [[ "$pub" =~ ^(200|401)$ ]] || fail "PostgREST public check returned $pub (backup: $backup)"
 [[ "$ps" =~ ^(401|403)$ ]] || fail "PostgREST primesecure RPC check returned $ps, expected anon to be refused (backup: $backup)"
 cat > "$backup/deployment-receipt.txt" <<RECEIPT
