@@ -1,0 +1,8 @@
+[Unit]
+Description=RoboKorda Ops - fortnightly maintenance reboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/robokorda-scheduled-reboot.sh
+StandardOutput=append:/var/log/robokorda-ops/reboot.log
+StandardError=append:/var/log/robokorda-ops/reboot.log

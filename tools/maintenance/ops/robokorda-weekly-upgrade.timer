@@ -1,0 +1,10 @@
+[Unit]
+Description=RoboKorda Ops - weekly apt upgrade (Sunday 03:30 server time = 04:30 Harare)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

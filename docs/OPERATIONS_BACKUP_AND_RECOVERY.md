@@ -18,6 +18,8 @@ Scripts:
 - `tools/maintenance/primesecure-db-backup.sh`: the nightly job, installed on the VPS;
 - `tools/maintenance/make-secure-backup.ps1`: the encrypted key + database archive.
 
+Server dashboard, schedules and firewall: see [SERVER_OPS_DASHBOARD.md](SERVER_OPS_DASHBOARD.md).
+
 ## Weekly routine (10 minutes)
 
 1. Run `powershell -File tools\maintenance\make-secure-backup.ps1` and type the passphrase. It pulls the newest nightly dump, packs the keys, encrypts, tests and uploads to the VPS.

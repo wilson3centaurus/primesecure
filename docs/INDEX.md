@@ -6,6 +6,7 @@
 |---|---|
 | [ARCHITECTURE_AND_FEATURES.md](ARCHITECTURE_AND_FEATURES.md) | How the whole system fits together and how each feature is built |
 | [OPERATIONS_BACKUP_AND_RECOVERY.md](OPERATIONS_BACKUP_AND_RECOVERY.md) | Backups, restore, disaster scenarios, custodians, weekly routine |
+- [SERVER_OPS_DASHBOARD.md](SERVER_OPS_DASHBOARD.md) — private browser dashboard for the VPS (Tailscale, Cockpit, Ops page), automatic updates/reboots, Docker port firewall
 | [SECURITY_REVIEW_2026-12-17.md](SECURITY_REVIEW_2026-12-17.md) | Ranked loopholes and fixes (open server ports, keys, domain, MFA) |
 | [ROADMAP_AND_SCALING_2027.md](ROADMAP_AND_SCALING_2027.md) | 2,300-device January plan, product goals, rebrand checklist |
 | [SETUP.md](SETUP.md) | Developer setup |
