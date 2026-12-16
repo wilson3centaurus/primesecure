@@ -160,7 +160,9 @@ class SetupActivity : Activity() {
         CheckInWorker.runNow(this); HubSync.schedule(this); OfflineWorker.schedule(this)
         val app = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { app.startActivity(Intent(app, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+            // Private: ask which preloaded apps to install instead of opening the hub.
+            if (!FactoryAppChoices.promptIfNeeded(app))
+                runCatching { app.startActivity(Intent(app, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
         }, 3000)
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(home) }.onFailure { startActivity(Intent(this, HubActivity::class.java)) }
