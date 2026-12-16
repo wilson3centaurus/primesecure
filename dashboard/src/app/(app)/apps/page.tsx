@@ -11,6 +11,7 @@ import { ManagementSettings } from "@/components/management-settings";
 import { AppRules } from "@/components/app-rules";
 import { AppRequests } from "@/components/app-requests";
 import { HubLibrary } from "@/components/hub-library";
+import { AppRemovals } from "@/components/app-removals";
 
 export const metadata: Metadata = { title: "Apps" };
 export const maxDuration = 120;
@@ -20,7 +21,7 @@ function size(bytes: number | null) {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 }
 
-export default async function AppsPage({searchParams}:{searchParams:Promise<{tab?:string;q?:string;page?:string;status?:string;install?:string;category?:string}>}) {
+export default async function AppsPage({searchParams}:{searchParams:Promise<{tab?:string;scope?:string;q?:string;page?:string;status?:string;install?:string;category?:string}>}) {
   const staff = await requireStaff();
   const school = await getCurrentSchool();
   if (!school) return <PageHeader title="Apps" description="Add a school first." />;
@@ -29,10 +30,11 @@ export default async function AppsPage({searchParams}:{searchParams:Promise<{tab
   const supabase = await createClient();
   const params=await searchParams;
   const {tab="store"}=params;
-  const tabs=[{id:"store",label:"App Store"},{id:"requests",label:"Student requests"},...(manager?[{id:"rules",label:"App rules"},{id:"viewers",label:"Media viewers"},{id:"legacy",label:"Older deployments"}]:[])];
+  const tabs=[{id:"store",label:"App Store"},{id:"requests",label:"Student requests"},...(manager?[{id:"rules",label:"App rules"},{id:"remove",label:"Remove apps"},{id:"viewers",label:"Media viewers"},{id:"legacy",label:"Older deployments"}]:[])];
   const current=tabs.some(t=>t.id===tab)?tab:"store";
   const navigation=<SectionTabs base="/apps" current={current} tabs={tabs}/>;
   if(current==="store")return <>{navigation}<HubLibrary kind="app" query={typeof params.q==='string'?params.q:''} page={Number(params.page)||1} status={typeof params.status==='string'?params.status:'all'} install={typeof params.install==="string"?params.install:"all"} category={typeof params.category==="string"?params.category.slice(0,80):""}/></>;
+  if(current==="remove")return <>{navigation}<AppRemovals scope={typeof params.scope==="string"?params.scope:""}/></>;
   if(current==="requests")return <>{navigation}<AppRequests/></>;
   if(current==="legacy") {
     const {data}=await supabase.from("apps").select("*").eq("school_id",school.id).order("name");

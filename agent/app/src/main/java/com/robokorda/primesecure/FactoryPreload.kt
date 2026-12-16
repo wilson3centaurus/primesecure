@@ -156,9 +156,12 @@ internal object FactoryPreload {
         val manifest = manifest()
         val preload = manifest?.optJSONArray("items") ?: JSONArray()
         val imported = importedPackages(context)
+        // Preloaded apps on the school / RoboKorda removal list leave the student App Store
+        // and are never auto-installed again.
+        val removed = AppRemovals.cached(context)
         val local = (0 until preload.length()).mapNotNull { index ->
             preload.optJSONObject(index)?.let { JSONObject(it.toString()) }
-        }.filter(::available).onEach { item ->
+        }.filter(::available).filterNot { it.optString("kind") == "app" && it.optString("package_name") in removed }.onEach { item ->
             // V22 already carries the bytes, so code updates can repair the
             // library presentation without another firmware flash.
             if (isExplore(item)) item.put("library_path", JSONArray().put("Explore and Grow")

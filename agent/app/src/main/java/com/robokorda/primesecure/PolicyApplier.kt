@@ -113,6 +113,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         attempt("app visibility") {
             hiddenCount = applyAppVisibility(
                 hidden = ManualAppHides.defaultsFor(setupMode) + policy.stringSet("hidden_apps") + management.stringSet("blocked_packages") +
+                    AppRemovals.cached(context) +
                     if(management.optBoolean("hide_file_managers")) fileManagerPackages() else emptySet(),
                 // Factory apps are part of the signed school image.  A strict
                 // server allow-list must not hide one immediately after the
