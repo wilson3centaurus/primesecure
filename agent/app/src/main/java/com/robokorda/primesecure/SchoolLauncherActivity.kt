@@ -40,6 +40,8 @@ class SchoolLauncherActivity : Activity() {
     private var enrolmentCode: String? = null
     private var enrolmentCodeUntil = 0L
     private var enrolmentCodeLoading = false
+    // Parents enrol from the welcome screen; the dashboard QR/code is only for school administrators.
+    private var showAdminCode = false
     private val unassignedTick = object : Runnable {
         override fun run() { if (!isFinishing) render() }
     }
@@ -256,7 +258,7 @@ class SchoolLauncherActivity : Activity() {
         val primeId = WifiInventory.primeId(this)
         val online = Connectivity.online(this)
         val now = System.currentTimeMillis()
-        if (store.isEnrolled && online && !enrolmentCodeLoading && (enrolmentCode == null || enrolmentCodeUntil - now < 60_000)) {
+        if (showAdminCode && store.isEnrolled && online && !enrolmentCodeLoading && (enrolmentCode == null || enrolmentCodeUntil - now < 60_000)) {
             enrolmentCodeLoading = true
             scope.launch {
                 runCatching { SupabaseApi(store).rpc("device_enrolment_code", schema = "primesecure") }
@@ -278,23 +280,37 @@ class SchoolLauncherActivity : Activity() {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(239, 247, 255), Color.WHITE, Color.rgb(222, 237, 255)))
         }
-        root.addView(text("This PrimeBook is waiting for its student", 28f, navy, true).apply { gravity = Gravity.CENTER })
+        val logos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        logos.addView(ImageView(this).apply { setImageResource(R.drawable.primebook_transparent); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "PrimeBook" },
+            LinearLayout.LayoutParams(dp(150), dp(64)))
+        logos.addView(ImageView(this).apply { setImageResource(R.drawable.robokorda); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "RoboKorda" },
+            LinearLayout.LayoutParams(dp(150), dp(64)).apply { leftMargin = dp(24) })
+        root.addView(logos)
+        root.addView(space(14))
+        root.addView(text("Welcome! Let's enrol your student", 28f, navy, true).apply { gravity = Gravity.CENTER })
         root.addView(space(8))
         val skipError = ownership.skipError
         val explanation = when {
             skipError != null -> "Registration was refused: $skipError Restart setup to register this PrimeBook with a school code."
-            ownership.skipPending && !store.isEnrolled -> "Setup was skipped without internet. Connect to Wi-Fi and this PrimeBook will register itself, then show its enrolment code."
-            code == null && !online -> "Connect to Wi-Fi to show the enrolment code."
-            else -> "Ask your school's PrimeSecure administrator to enrol it from the dashboard: scan the QR code, or type the six-digit code."
+            ownership.skipPending && !store.isEnrolled -> "Connect to Wi-Fi. This PrimeBook registers itself first, then you can enrol your student."
+            !online -> "Connect to Wi-Fi, then tap Enrol my student. A parent or guardian fills in a short form and this PrimeBook unlocks."
+            else -> "Thank you for choosing a PrimeBook. A parent or guardian fills in a short form and this PrimeBook unlocks for your student."
         }
         root.addView(text(explanation, 16f, muted).apply { gravity = Gravity.CENTER })
         root.addView(space(18))
+        if (store.isEnrolled && skipError == null) {
+            root.addView(action("Enrol my student") {
+                if (Connectivity.online(this)) startActivity(Intent(this, GuardianEnrolActivity::class.java))
+                else startActivity(Intent(this, SetupWifiActivity::class.java).putExtra(SetupWifiActivity.EXTRA_RETURN_HOME, true))
+            }, LinearLayout.LayoutParams(dp(360), dp(60)))
+            root.addView(space(18))
+        }
 
         val payload = buildString {
             append("primesecure:enrol?prime_id=").append(android.net.Uri.encode(primeId ?: ""))
             if (code != null) append("&code=").append(code)
         }
-        if (primeId != null && store.isEnrolled) PrimeIdQr.bitmap(payload)?.let { qr ->
+        if (showAdminCode && primeId != null && store.isEnrolled) PrimeIdQr.bitmap(payload)?.let { qr ->
             root.addView(ImageView(this).apply {
                 setImageBitmap(qr)
                 contentDescription = "Enrolment QR code"
@@ -303,14 +319,14 @@ class SchoolLauncherActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(230), dp(230)))
             root.addView(space(14))
         }
-        if (code != null) {
+        if (showAdminCode && code != null) {
             root.addView(text("${code.substring(0, 3)} ${code.substring(3)}", 40f, navy, true).apply {
                 gravity = Gravity.CENTER
                 letterSpacing = .08f
                 contentDescription = "Enrolment code ${code.toCharArray().joinToString(" ")}"
             })
             root.addView(text("The code changes every 15 minutes.", 12f, muted).apply { gravity = Gravity.CENTER })
-        } else if (enrolmentCodeLoading) {
+        } else if (showAdminCode && enrolmentCodeLoading) {
             root.addView(text("Getting an enrolment code...", 14f, muted).apply { gravity = Gravity.CENTER })
         }
         root.addView(space(20))
@@ -334,7 +350,12 @@ class SchoolLauncherActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
         root.addView(actions)
         root.addView(space(20))
-        root.addView(text("Prime ID ${primeId ?: "pending"}  •  Apps, Settings, USB and Bluetooth stay locked until a school enrols this PrimeBook.", 12f, muted).apply {
+        if (store.isEnrolled) root.addView(TextView(this).apply {
+            text = if (showAdminCode) "Hide the school administrator code" else "School administrator? Show the enrolment QR code"
+            textSize = 13f; setTextColor(Color.rgb(55, 55, 211)); gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12))
+            setOnClickListener { showAdminCode = !showAdminCode; enrolmentCode = null; render() }
+        })
+        root.addView(text("Prime ID ${primeId ?: "pending"}  •  Apps, Settings, USB and Bluetooth stay locked until the student is enrolled.", 12f, muted).apply {
             gravity = Gravity.CENTER
             setTextIsSelectable(true)
         })
