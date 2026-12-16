@@ -38,7 +38,7 @@ async function database(){
   `);
   for (const f of ["20261103170000_first_boot_setup_codes.sql","20261109164344_primeid_serial_and_student_class.sql",
     "20261110120000_setup_code_ttl.sql","20261210120000_setup_modes.sql","20261211090000_device_runtime_modes.sql",
-    "20261216120000_guardian_enrolment.sql"]) await db.exec(read(f));
+    "20261216120000_guardian_enrolment.sql","20261216180000_guardian_profile_prefill.sql"]) await db.exec(read(f));
   return db;
 }
 async function as(db,role,user,sql,params=[]){return db.transaction(async tx=>{
@@ -114,4 +114,19 @@ test("guardian details are visible only to staff who manage the school",async()=
   assert.equal((await as(db,"authenticated",admin,"select guardian_phone from primesecure.guardian_enrolments")).length,1);
   assert.equal((await as(db,"authenticated",outsider,"select guardian_phone from primesecure.guardian_enrolments")).length,0);
   await assert.rejects(as(db,"authenticated",admin,"insert into primesecure.guardian_enrolments(device_id) values(gen_random_uuid())"),/permission denied/);
+});
+
+test("a parent-enrolled PrimeBook gets the profile prefill; others get an empty object",async()=>{
+  const db=await database();
+  const school=(await db.query("insert into schools(name) values ('Rusununguko') returning id")).rows[0].id;
+  const {auth}=await factoryDevice(db,{origin:school});
+  assert.deepEqual((await as(db,"authenticated",auth,"select primesecure.device_guardian_prefill() p"))[0].p,{});
+  await as(db,"authenticated",auth,"select primesecure.device_guardian_enrol($1::jsonb)",[details()]);
+  const p=(await as(db,"authenticated",auth,"select primesecure.device_guardian_prefill() p"))[0].p;
+  assert.deepEqual(p,{dob:"2011-04-02",home_address:"12 Main Road, Marondera",mother_phone:"+263771234567",father_phone:"",guardian_name:"Rudo Moyo",relationship:"mother"});
+  const father=await factoryDevice(db,{origin:school});
+  await as(db,"authenticated",father.auth,"select primesecure.device_guardian_enrol($1::jsonb)",[details({relationship:"Father"})]);
+  const f=(await as(db,"authenticated",father.auth,"select primesecure.device_guardian_prefill() p"))[0].p;
+  assert.equal(f.father_phone,"+263771234567");assert.equal(f.mother_phone,"");
+  await assert.rejects(as(db,"anon",null,"select primesecure.device_guardian_prefill()"),/permission denied/);
 });
