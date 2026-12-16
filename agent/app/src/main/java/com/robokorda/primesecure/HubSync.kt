@@ -72,6 +72,24 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             if (serverAvailable && hub.catalog.isNull("student_profile")) runCatching { api.rpc("device_guardian_prefill", schema = "primesecure") }
                 .onSuccess { prefill -> if (prefill.has("dob")) hub.catalog = JSONObject(hub.catalog.toString()).put("guardian_prefill", prefill) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            // An app already on the PrimeBook (for example from the factory preload) counts as
+            // installed: settle its queued install instead of reinstalling it, which fails when
+            // the preloaded copy is signed differently and leaves the store stuck on "Waiting".
+            val catalogApps = hub.items().filter { it.optString("kind") == "app" }
+            for (task in tasks.pending().filter { it.optString("action") == "install" && it.optJSONObject("payload")?.optBoolean("force") != true }) {
+                val app = catalogApps.find { it.optString("id") == task.optString("item_id") } ?: continue
+                if (runCatching { applicationContext.packageManager.getPackageInfo(app.optString("package_name"), 0) }.isSuccess)
+                    tasks.update(task.getString("id"), "installed")
+            }
+            // Apps on the school / RoboKorda removal list come off this PrimeBook. The server
+            // leaves out apps the App Store approves; the list is cached so removal also happens
+            // offline and again if the app comes back.
+            if (serverAvailable) runCatching { AppRemovals.save(applicationContext, api.rpc("device_app_removals", schema = "primesecure")) }
+                .onSuccess { changed -> if (changed) hub.catalog = FactoryPreload.merge(applicationContext, remote).put("_sync_revision", revision)
+                    .put("catalog_fetched_at_ms", System.currentTimeMillis()) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            if (store.lastStatus == "active") AppRemovals.enforce(applicationContext,
+                InitialSetup.requiredApps(hub.catalog, hub.items()).map { it.optString("package_name") }.toSet())
             if (serverAvailable) {
                 val history = api.rpc("device_message_history")
                 hub.catalog = JSONObject(hub.catalog.toString()).put("replies", history.optJSONArray("replies"))

@@ -46,12 +46,20 @@ test('Tinkercad preset keeps existing approvals and only edits the form until Sa
  assert.equal(find(after,node=>node.props?.name==='browser_home_url').props.value,'https://www.tinkercad.com/');assert.equal(mutations,0);
 });
 
+const storeSource=()=>{const lines=fs.readFileSync(path.join(testDirectory,'../../agent/app/src/main/assets/student/workspace.js'),'utf8').split('\n');
+ return ['appCat','appIcon','appBadge','appAction','appCard'].map(name=>lines.find(line=>line.startsWith('function '+name+'('))).join('\n');};
+const storeCard=(item,{capability=true,task=null}={})=>new Function('state','agentAtLeast','itemTask','terminalTask','size','icon','esc','progress',storeSource()+';return appCard('+JSON.stringify({id:'app-1',title:'Tinkercad',size:1000,...item})+');')(
+ {capabilities:{open_approved_apps:capability,uninstall_optional_apps:true}},()=>true,()=>task,s=>['failed','done','installed','removed','superseded'].includes(s),()=>'',()=>'',s=>s,t=>'<progress data-status="'+t.status+'">');
 test('student Open buttons require installed apps and the new native capability',()=>{
- const source=fs.readFileSync(path.join(testDirectory,'../../agent/app/src/main/assets/student/workspace.js'),'utf8').split('\n').find(line=>line.startsWith('function appCard('));
- const card=(installed,capability)=>new Function('state','agentAtLeast','itemTask','terminalTask','size','icon','esc',source+';return appCard({id:"app-1",title:"Tinkercad",installed:'+installed+',required:true,size:1000});')(
-  {capabilities:{open_approved_apps:capability}},()=>true,()=>null,()=>false,()=>'',()=>'',s=>s);
- assert.match(card(true,true),/data-action="open_app" data-id="app-1"/);
- assert.doesNotMatch(card(true,false),/data-action="open_app"/);assert.doesNotMatch(card(false,true),/data-action="open_app"/);
+ assert.match(storeCard({installed:true,required:true}),/data-action="open_app" data-id="app-1"/);
+ assert.doesNotMatch(storeCard({installed:true,required:true},{capability:false}),/data-action="open_app"/);assert.doesNotMatch(storeCard({installed:false,required:true}),/data-action="open_app"/);
+});
+test('an installed app never shows a stale queued install, but a live reinstall still shows progress',()=>{
+ const queued={action:'install',status:'queued'};
+ assert.doesNotMatch(storeCard({installed:true,can_uninstall:true},{task:queued}),/<progress/);
+ assert.match(storeCard({installed:true,can_uninstall:true},{task:queued}),/data-action="uninstall"/);
+ assert.match(storeCard({installed:true},{task:{action:'install',status:'installing'}}),/<progress data-status="installing"/);
+ assert.match(storeCard({installed:false},{task:queued}),/<progress data-status="queued"/);
 });
 function recoveryMarkup(code,releases,target=null) {
  const {DeviceSafetyControls}=load('src/components/device-safety-controls.tsx',{
@@ -126,6 +134,7 @@ function setup(options = {}) {
     'next/navigation': { redirect: () => { throw Error('TEST_REDIRECT'); } },
     '@/lib/auth': { requireStaff: async () => staff, getCurrentSchool: async () => school, canManage: (user, id) => user.role === 'super_admin' || (user.role === 'school_admin' && user.schoolId === id), ROLE_LABEL: { school_admin: 'School admin', teacher: 'Teacher' } },
     '@/lib/supabase/server': { createClient: async () => client },
+    '@/lib/password-vault': { vaultConfigured: () => false, storePassword: async () => {} },
     '@/lib/supabase/admin': { hasAdminConfig: () => !!options.configured, createAdminClient: () => { events.push('admin.client'); assert(options.configured, 'Unconfigured admin client must never be constructed'); return admin; } },
   };
   return { events, imports, staffActions: () => load('src/app/(app)/staff/actions.ts', imports), deviceActions: () => load('src/app/(app)/devices/actions.ts', imports) };
