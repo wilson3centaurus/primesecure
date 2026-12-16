@@ -20,6 +20,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {staff.role!=="teacher"&&<NavLink href="/enrol"><QrCode/>Enrol a PrimeBook</NavLink>}
       {staff.role!=="teacher"&&<NavLink href="/vouchers"><Wifi/>Wi-Fi vouchers</NavLink>}
       {staff.role!=="teacher"&&<NavLink href="/setup-activity"><ShieldAlert/>Setup activity</NavLink>}
+      {staff.role!=="teacher"&&<NavLink href="/primebook-report"><BarChart3/>PrimeBook report</NavLink>}
       <NavLink href="/messages"><Mail/>Messages</NavLink>
       <NavLink href="/library"><FolderOpen/>Content & files</NavLink>
       <NavLink href="/apps"><AppWindow/>Apps</NavLink>

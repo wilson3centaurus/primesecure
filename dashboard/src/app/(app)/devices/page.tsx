@@ -7,7 +7,8 @@ import { RealtimeRefresh } from "@/components/realtime-refresh";
 import { StudentAvatar } from "@/components/student-avatar";
 import { canManage, getCurrentSchool, getVisibleSchools, requireStaff } from "@/lib/auth";
 import { deviceLabel, isOnline } from "@/lib/format";
-import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
+import { hasAdminConfig } from "@/lib/supabase/admin";
+import { setupOrigins } from "@/lib/setup-origins";
 import { createClient } from "@/lib/supabase/server";
 import type { Device, DeviceStatus } from "@/lib/types";
 import { approveDeviceSetup, rejectDeviceSetup } from "./actions";
@@ -140,19 +141,6 @@ export default async function DevicesPage({ searchParams }: PageProps<"/devices"
       <div className="flex items-center gap-3">{page > 1 && <Link className="btn-secondary" href={{ pathname: "/devices", query: { ...query, page: page - 1 } }}>Previous</Link>}<span>Page {page} of {pages}</span>{page < pages && <Link className="btn-secondary" href={{ pathname: "/devices", query: { ...query, page: page + 1 } }}>Next</Link>}</div>
     </nav>
   </>;
-}
-
-// Device id -> school whose setup code activated it. Sessions are service-role only, so this
-// runs only for super admins (checked by the caller). Ids go in batches to keep URLs short.
-async function setupOrigins(ids: string[]) {
-  const admin = createAdminClient();
-  const batches: string[][] = [];
-  for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
-  const results = await Promise.all(batches.map((batch) => admin.from("first_boot_sessions").select("device_id,school_id,created_at")
-    .in("device_id", batch).eq("status", "activated").order("created_at", { ascending: true })));
-  const origins = new Map<string, string>();
-  for (const { data } of results) for (const row of data ?? []) origins.set(row.device_id as string, row.school_id as string);
-  return origins;
 }
 
 function filterDevices(all: DeviceRow[], filter: Filter, q: string, unassigned: Set<string>) {

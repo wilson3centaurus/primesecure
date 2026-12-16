@@ -64,6 +64,10 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
   // Setup type (primesecure.device_profiles); RoboKorda can convert Private PrimeBooks.
   const { data: profile } = await supabase.schema("primesecure").from("device_profiles")
     .select("ownership_mode,assignment_status").eq("device_id", d.id).maybeSingle();
+  // Parent or guardian who enrolled this PrimeBook at home (RLS: staff who manage the school).
+  const { data: guardian } = manager ? await supabase.schema("primesecure").from("guardian_enrolments")
+    .select("guardian_first_name,guardian_last_name,guardian_id_number,guardian_phone,guardian_whatsapp,home_address,relationship,student_dob,created_at")
+    .eq("device_id", d.id).maybeSingle() : { data: null };
   const convertSchools = staff.role === "super_admin" && profile?.ownership_mode === "private"
     ? await Promise.all([
         supabase.from("schools").select("id,name").order("name"),
@@ -92,8 +96,15 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
       <RealtimeRefresh table="devices" filter={`id=eq.${d.id}`} />
       <RealtimeRefresh table="commands" filter={`device_id=eq.${d.id}`} />
       {profile?.assignment_status === "unassigned" ? <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-        This PrimeBook has no student yet and stays locked. Enrol it from <Link href="/enrol" className="underline">Enrol a PrimeBook</Link>.</p> : null}
+        This PrimeBook has no student yet and stays locked. A parent can enrol it on the PrimeBook, or enrol it from <Link href="/enrol" className="underline">Enrol a PrimeBook</Link>.</p> : null}
       {convertSchools ? <ConvertPrivateForm deviceId={d.id} schools={convertSchools} /> : null}
+      {guardian ? <section className="card mb-6 p-4"><h2 className="mb-2 font-semibold">Enrolled by a parent</h2>
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {([["Parent / guardian", `${guardian.guardian_first_name} ${guardian.guardian_last_name} (${guardian.relationship})`], ["National ID", guardian.guardian_id_number],
+            ["Phone", guardian.guardian_phone], ["WhatsApp", guardian.guardian_whatsapp], ["Home address", guardian.home_address],
+            ["Student date of birth", guardian.student_dob], ["Enrolled on", new Date(guardian.created_at).toLocaleString()]] as [string, string][]).map(([k, v]) =>
+            <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="text-slate-900">{v}</dd></div>)}
+        </dl></section> : null}
       {manager && profile?.ownership_mode !== "private" ? <div className="mb-6 grid gap-4 lg:grid-cols-2">
         <OfflineUnlockPanel deviceId={d.id} />
         {staff.role === "super_admin" ? <RevealPasswordPanel deviceId={d.id} hasAuthenticator={hasAuthenticator}
