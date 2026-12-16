@@ -48,7 +48,8 @@ internal class InitialSetup(private val context: Context) {
             return items.filter { item ->
                 item.optString("kind") == "app" && (
                     item.optString("package_name") in required ||
-                    (item.optBoolean("factory_autoinstall") && item.optString("package_name") !in optedOut)
+                    (item.optBoolean("factory_autoinstall") && item.optString("package_name") !in optedOut &&
+                        FactoryAppChoices.allowsAutoInstall(context, item.optString("package_name")))
                 )
             }
         }

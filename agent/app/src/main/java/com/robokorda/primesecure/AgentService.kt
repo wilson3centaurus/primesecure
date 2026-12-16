@@ -51,6 +51,8 @@ class AgentService : Service() {
             return START_NOT_STICKY
         }
         if (realtime == null) {
+            // Private PrimeBooks set up before the app picker existed are asked once here.
+            scope.launch(Dispatchers.IO) { delay(20_000); FactoryAppChoices.promptIfNeeded(this@AgentService) }
             realtime = RealtimeClient(
                 store, scope,
                 onConnected = { urgentCommands(store);checkInSoon() }, // catch up on missed requests without waiting for bulk downloads
