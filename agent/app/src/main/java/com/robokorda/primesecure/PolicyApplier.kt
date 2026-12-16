@@ -44,6 +44,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         if (!AdminReceiver.isDeviceOwner(context)) return "Not Device Owner — policy not applied"
         // Private and unassigned PrimeBooks use fixed built-in policies instead of their system school's.
         val ownership = DeviceOwnershipStore(context).policy(context)
+        val setupMode = runCatching { DeviceOwnershipStore(context).mode }.getOrDefault(SetupMode.STUDENT)
         val policy = ownershipPolicy(serverPolicy, ownership)
         SettingsLockGuard.applySupportMessages(context, ownership == OwnershipPolicy.PRIVATE)
 
@@ -111,7 +112,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         var hiddenCount = 0
         attempt("app visibility") {
             hiddenCount = applyAppVisibility(
-                hidden = ManualAppHides.firmwareDefaults + policy.stringSet("hidden_apps") + management.stringSet("blocked_packages") +
+                hidden = ManualAppHides.defaultsFor(setupMode) + policy.stringSet("hidden_apps") + management.stringSet("blocked_packages") +
                     if(management.optBoolean("hide_file_managers")) fileManagerPackages() else emptySet(),
                 // Factory apps are part of the signed school image.  A strict
                 // server allow-list must not hide one immediately after the
