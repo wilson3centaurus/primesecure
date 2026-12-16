@@ -96,7 +96,7 @@ test("school admins issue Student codes only; super admins issue Private and Sta
 
   const legacy=(await as(db,"authenticated",admin,"select staff_issue_school_setup_code($1,30) result",[school]))[0].result;
   assert.equal((await db.query("select count(*)::int n from primesecure.setup_code_purposes where setup_code_id=$1",[legacy.id])).rows[0].n,0,
-    "legacy codes have no purpose row and device-setup treats them as Student");
+    "legacy codes have no purpose row; device-setup types them by their school");
 });
 
 test("private owner identity is super-admin only; device profiles follow school access",async()=>{
@@ -133,7 +133,11 @@ test("device-setup enforces code purpose, device mode and per-mode finish rules"
   assert.match(setupFunction,/from\("device_profiles"\)\.upsert/);
   // Older agents send no setup_mode and must keep working as Student.
   assert.match(setupFunction,/clean\(body\.setup_mode,16\)\?\.toLowerCase\(\)\?\?"student"/);
-  assert.match(setupFunction,/\?\?"student";\n\}/);
+  // Legacy codes (no purpose row) take their type from the system school they were issued for.
+  assert.match(setupFunction,/from\("system_schools"\)\.select\("role"\)\.eq\("school_id",schoolId\)/);
+  assert.match(setupFunction,/system\?\.role==="private"\|\|system\?\.role==="staff"\?system\.role as string:"student"/);
+  for(const call of ["existing.setup_code_id,existing.school_id","code.id,code.school_id","session.setup_code_id,session.school_id"])
+    assert.ok(setupFunction.includes(`codePurpose(${call})`),call);
 });
 
 test("technician skip proves the key with a device-bound HMAC and parks new devices in the factory school",()=>{

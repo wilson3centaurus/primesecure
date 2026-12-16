@@ -24,8 +24,7 @@ import { LostDeviceControls } from "@/components/lost-device-controls";
 import { PrimeIdForm } from "@/components/prime-id-form";
 import { RemoteControls } from "@/components/remote-controls";
 import { RemoteCaptureResults } from "@/components/remote-capture-results";
-import { DeviceSetupProgress, DeviceWallpaper } from "@/components/setup-progress";
-import { SetupProgressRefresh } from "@/components/setup-progress-refresh";
+import { DeviceWallpaper } from "@/components/setup-progress";
 import { ConvertPrivateForm } from "../../enrol/convert-form";
 import { OfflineUnlockPanel, RevealPasswordPanel } from "./password-tools";
 import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
@@ -114,7 +113,7 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
         <div className="space-y-3 text-right">{d.status !== "pending" && <OnlineDot device={d} />}{manager && <details className="text-left"><summary className="cursor-pointer text-sm font-medium text-brand-700">Verify / correct Prime ID</summary><div className="mt-3 max-w-sm"><PrimeIdForm deviceId={d.id} value={d.prime_id ?? ""} /></div></details>}</div>
       </section>
 
-      {manager && <><SetupProgressRefresh /><div className="mb-6 grid gap-6 lg:grid-cols-2"><DeviceSetupProgress deviceId={d.id} /><DeviceWallpaper deviceId={d.id} schoolId={d.school_id} /></div></>}
+      {manager && <div className="mb-6 grid gap-6 lg:grid-cols-2"><DeviceWallpaper deviceId={d.id} schoolId={d.school_id} /></div>}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card p-4">
