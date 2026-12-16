@@ -118,7 +118,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
                 // server allow-list must not hide one immediately after the
                 // offline installer succeeds; optional apps remain uninstallable.
                 allowed = policy.stringSet("allowed_apps") +
-                    if (ownership == OwnershipPolicy.LOCKED) emptySet() else FactoryPreload.appPackages(context),
+                    if (AppVisibilityRules.factoryAllowList(ownership, setupMode)) FactoryPreload.appPackages(context) else emptySet(),
                 hideSettings = hideSettings || suspended,
                 allowListOnly = suspended || management.optBoolean("approved_apps_only"),
             )
