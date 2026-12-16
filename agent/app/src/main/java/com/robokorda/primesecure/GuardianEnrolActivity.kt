@@ -18,10 +18,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -177,10 +179,12 @@ class GuardianEnrolActivity : Activity() {
                 DeviceLog.event(this@GuardianEnrolActivity, "info", "setup", "guardian_enrolled")
                 DeviceOwnershipStore(this@GuardianEnrolActivity).queueWelcome(details.optString("student_first_name"))
                 CheckInWorker.runNow(this@GuardianEnrolActivity); HubSync.schedule(this@GuardianEnrolActivity)
-                AlertDialog.Builder(this@GuardianEnrolActivity).setTitle("Thank you!")
-                    .setMessage("${done.optString("student_name")} is now enrolled at ${done.optString("school_name")}. " +
-                        "This PrimeBook unlocks in a moment. We will send you the tracking and monitoring link soon.")
-                    .setPositiveButton("Done") { _, _ -> finish() }.setCancelable(false).show()
+                // Close by itself: the parent should not have to tap anything more.
+                val thanks = "Thank you! " + "${done.optString("student_name")} is now enrolled at ${done.optString("school_name")}. " +
+                        "This PrimeBook unlocks in a moment. We will send you the tracking and monitoring link soon."
+                enrol.text = "Enrolled"; status.setTextColor(Color.parseColor("#1B7F3B")); status.text = thanks
+                Toast.makeText(this@GuardianEnrolActivity, thanks, Toast.LENGTH_LONG).show()
+                delay(3500); finish()
             }.onFailure { error ->
                 enrol.isEnabled = true; enrol.text = "Enrol the student"
                 status.text = GuardianEnrolRules.friendly(error)

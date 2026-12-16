@@ -67,6 +67,11 @@ class HubSync(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             Notifications.studentChat(applicationContext,hub.catalog)
             val draft=hub.profileDraft;val saved=hub.catalog.optJSONObject("student_profile")
             if(draft!=null && saved!=null && tasks.pending().none { it.optString("action")=="profile" } && draft.keys().asSequence().all { draft.optString(it,"")==saved.optString(it,"").let { value->if(value=="null") "" else value } }) hub.profileDraft=null
+            // A parent who self-enrolled already gave the date of birth, address and phone;
+            // the student UI uses this to ask only for a photo, username and own phone.
+            if (serverAvailable && hub.catalog.isNull("student_profile")) runCatching { api.rpc("device_guardian_prefill", schema = "primesecure") }
+                .onSuccess { prefill -> if (prefill.has("dob")) hub.catalog = JSONObject(hub.catalog.toString()).put("guardian_prefill", prefill) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             if (serverAvailable) {
                 val history = api.rpc("device_message_history")
                 hub.catalog = JSONObject(hub.catalog.toString()).put("replies", history.optJSONArray("replies"))
