@@ -7,6 +7,7 @@ import type { FormState } from "@/lib/types";
 import {MEDIA_MIMES} from "@/lib/prime-media";
 import { inspectAppPackage } from "@/lib/apk";
 import { APK_MAX_BYTES, LIBRARY_MAX_BYTES } from "@/lib/upload-limits";
+import { fetchPlayListing, iconDataUrl } from "@/lib/app-catalogue";
 
 export async function publishItem(input: { kind: string; title: string; description: string; form: string; subject: string; category: string; path: string; mime: string; size: number; packageName?: string; shared: boolean; preinstall: boolean; schoolId?:string;uploadId?:string }): Promise<FormState> {
   const staff = await requireStaff();
@@ -41,13 +42,17 @@ export async function publishItem(input: { kind: string; title: string; descript
     try { apk=await inspectAppPackage(Buffer.from(await blob.arrayBuffer()),input.path.slice(slash+1)); }
     catch(e){return {error:e instanceof Error?e.message:"Could not inspect APK."};}
   }
+  // Best effort: the Google Play listing gives a proper icon, description and category.
+  // An app that is not on Play (or a slow answer) publishes exactly as before.
+  const listing=apk?.packageName?await fetchPlayListing(apk.packageName,6_000).catch(()=>null):null;
+  const storeIcon=listing?await iconDataUrl(listing.iconUrl):null;
   const { error } = await supabase.from("hub_items").insert({
     ...(input.uploadId?{id:input.uploadId}:{}),
-    school_id: input.shared ? null : school.id, kind: input.kind, title: (input.title.trim()||apk?.title||"App").slice(0,160), description: input.description,
-    form_level: input.form.slice(0, 80), subject: input.subject.slice(0, 100), category: input.category.slice(0, 80),
+    school_id: input.shared ? null : school.id, kind: input.kind, title: (input.title.trim()||apk?.title||"App").slice(0,160), description: input.description||listing?.description||"",
+    form_level: input.form.slice(0, 80), subject: input.subject.slice(0, 100), category: (input.kind==="app"?listing?.category||"Apps":input.category).slice(0, 80),
     storage_path: input.path, mime_type: apk?.mime || input.mime, size: input.size,
     package_name: apk?.packageName || null, preinstall: input.kind === "app" && input.preinstall,
-    version_name:apk?.version,icon_data:apk?.icon,sha256:apk?.sha256,
+    version_name:apk?.version,icon_data:storeIcon||apk?.icon,sha256:apk?.sha256,...(listing?{source_url:listing.url}:{}),
   });
   if (error) {
     if(error.code==='23505'&&input.uploadId){

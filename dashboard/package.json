@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:admin-config": "node --test scripts/admin-config.test.mjs",
-    "test:uploads": "node --test scripts/upload-queue.test.mjs"
+    "test:uploads": "node --test scripts/upload-queue.test.mjs",
+    "test:catalogue": "node --test scripts/app-catalogue.test.mjs"
   },
   "dependencies": {
     "@devicefarmer/adbkit-apkreader": "3.2.4",

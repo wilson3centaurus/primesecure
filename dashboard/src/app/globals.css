@@ -124,3 +124,24 @@ a.stat-card:hover { border-color:#a89ce6;transform:translateY(-2px); }
 .upload-progress::-moz-progress-bar { background:#7863e8; border-radius:99px; }
 .upload-progress[data-state="done"]::-webkit-progress-value { background:#10b981; }
 .upload-progress[data-state="done"]::-moz-progress-bar { background:#10b981; }
+
+/* App Store (admin) */
+.store-admin-icon { width:64px;height:64px;border-radius:18px;background:var(--ps-panel);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;box-shadow:0 1px 2px #0f172a14,0 0 0 1px var(--ps-border); }
+.store-admin-card { display:flex;gap:14px;min-width:0;border:1px solid var(--ps-border);border-radius:16px;padding:16px;background:var(--ps-surface);transition:border-color .16s,box-shadow .16s; }
+.store-admin-card:hover { border-color:#b7acef;box-shadow:0 6px 20px #6254d912; }
+.store-pill { display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:600;background:var(--ps-panel);color:var(--ps-muted);border:1px solid var(--ps-border); }
+.store-pill.ok { background:#ecfdf3;color:#05603a;border-color:#abefc6; }
+.store-pill.brand { background:var(--color-brand-50);color:var(--color-brand-700);border-color:var(--color-brand-100); }
+.store-chips { display:flex;gap:8px;overflow-x:auto;padding-bottom:2px; }
+.store-chips a { white-space:nowrap;border:1px solid var(--ps-border-strong);border-radius:999px;padding:6px 14px;font-size:12px;color:var(--ps-ink);background:var(--ps-surface); }
+.store-chips a:hover { border-color:#9b8ee5; }
+.store-chips a[aria-current="page"] { background:#6254d9;border-color:#6254d9;color:white; }
+.store-tabs { display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--ps-border); }
+.store-tabs button { display:inline-flex;align-items:center;gap:6px;padding:9px 12px;font-size:12px;font-weight:600;color:var(--ps-muted);border-bottom:2px solid transparent;margin-bottom:-1px; }
+.store-tabs button[aria-selected="true"] { color:var(--color-brand-700);border-color:#6254d9; }
+.store-listing { display:grid;gap:14px;border:1px solid var(--ps-border);border-radius:18px;padding:18px;background:var(--ps-surface); }
+.store-shots { display:flex;gap:10px;overflow-x:auto;padding-bottom:4px; }
+.store-shots img { height:148px;width:auto;border-radius:12px;border:1px solid var(--ps-border);flex-shrink:0;object-fit:cover; }
+.store-admin-stats { display:flex;flex-wrap:wrap;gap:10px; }
+.store-admin-stats span { border:1px solid var(--ps-border);background:var(--ps-surface);border-radius:12px;padding:8px 14px;font-size:12px;color:var(--ps-muted); }
+.store-admin-stats b { color:var(--ps-ink);font-size:15px;margin-right:4px; }
