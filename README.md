@@ -2,6 +2,8 @@
 
 Self-hosted MDM for PrimeOS (Android 11) student Primebooks.
 
+> **Start with [docs/INDEX.md](docs/INDEX.md)** (17 Dec 2026): architecture and features, backups and disaster recovery, the security review, and the 2027 roadmap. Production image: V28b. Fleet agent: 0.9.58 (code 90).
+
 The paired firmware workspace is `C:\Users\XO\Desktop\PrimeOS-RoboKorda`. Its [authoritative engineering handoff](../PrimeOS-RoboKorda/docs/CURRENT_STATUS_README.md) records the V7-V21 history, Device Owner proof, registration work, recovery/AVB findings, storage rules and current incident. APK/backend changes here and flash-image changes there must be verified together on the same pilot.
 
 > **Firmware stop notice — 10 November 2026:** PrimeSecure `0.9.37-v21fullscreen-background` / code 70 builds and passes PC tests, but the V21 fresh firmware physically bootloops before Android/ADB on the tested unlocked PrimeBook. Do not flash V21 or infer firmware readiness from the APK build. Recover with one complete matched known-good firmware set first.
