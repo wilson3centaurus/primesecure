@@ -6,7 +6,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { NotificationBell } from "./notification-bell";
 import { UploadQueueButton } from "./upload-queue";
 
-const labels:Record<string,string>={overview:"Overview",devices:"Students & devices",messages:"Messages",library:"Content & files",apps:"Apps",support:"Student support",reports:"Usage reports",cases:"Issues & cases",settings:"Settings",staff:"Staff",schools:"Schools",agent:"Agent updates","setup-code":"PrimeBook setup code",enrol:"Enrol a PrimeBook",vouchers:"Wi-Fi vouchers","setup-activity":"Setup activity","primebook-report":"PrimeBook report",licences:"Licences",factory:"Factory autopilot",files:"Content & files",wallpapers:"Wallpapers",requests:"Requests"};
+const labels:Record<string,string>={overview:"Overview",devices:"Students & devices",messages:"Messages",library:"Content & files",apps:"Apps",support:"Student support",reports:"Usage reports",cases:"Issues & cases",settings:"Settings",staff:"Staff",schools:"Schools",agent:"Agent updates","setup-code":"PrimeBook setup code",enrol:"Enrol a PrimeBook",vouchers:"Wi-Fi vouchers","setup-activity":"Setup activity","primebook-report":"PrimeBook report",licences:"Licences",factory:"Factory autopilot",files:"Content & files",wallpapers:"Wallpapers",requests:"Requests",teaching:"My classes"};
 export function WorkspaceShell({sidebar,children,school}:{sidebar:React.ReactNode;children:React.ReactNode;school:string}) {
  const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(false);
  const sidebarRef=useRef<HTMLElement>(null);
