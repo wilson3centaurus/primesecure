@@ -231,6 +231,8 @@ async function pageHtml(options) {
     '@/components/page-header': { PageHeader: ({ title }) => React.createElement('h1', null, title) },
     './forms': { AddStaffForm: () => React.createElement('button', null, 'Add staff'), StaffActions: ({ loginManagement }) => React.createElement('div', null, 'Role picker', loginManagement && 'Reset password / Remove') },
     'lucide-react': { Info: () => React.createElement('svg') },
+    '@/lib/classes': { classOptions: (rows) => (rows || []).map((r) => ({ id: r.id, label: r.form_level, form: r.form_level })) },
+    '../teaching/forms': { TeacherClassesForm: () => React.createElement('div', null, 'Classes') },
   }).default;
   return { html: renderToStaticMarkup(await Page()), events: state.events };
 }
