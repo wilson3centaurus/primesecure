@@ -5,7 +5,7 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 import { UploadQueueProvider } from "@/components/upload-queue";
 import { getCurrentSchool, getVisibleSchools, requireStaff, ROLE_LABEL } from "@/lib/auth";
 import Image from "next/image";
-import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, BadgeCheck, ShieldAlert, QrCode, Wifi, Factory } from "lucide-react";
+import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, GraduationCap, BadgeCheck, ShieldAlert, QrCode, Wifi, Factory } from "lucide-react";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const staff = await requireStaff();
@@ -15,7 +15,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     <div className="sidebar-detail rounded-lg border border-line bg-panel p-3">{staff.role==="super_admin"?<SchoolSwitcher schools={schools} currentId={school?.id??null}/>:<><p className="mb-1 text-[10px] font-semibold tracking-wide text-muted uppercase">School workspace</p><p className="text-xs font-medium text-ink">{school?.name??"No school"}</p></>}</div>
     <div className="space-y-2"><p className="sidebar-caption">Workspace</p><nav className="space-y-1" aria-label="School workspace">
       <NavLink href="/overview"><LayoutDashboard/>Overview</NavLink>
-      <NavLink href="/devices"><Laptop/>Students & devices</NavLink>
+      {staff.role==="teacher"&&<NavLink href="/teaching"><GraduationCap/>My classes</NavLink>}
+      <NavLink href="/devices"><Laptop/>{staff.role==="teacher"?"My students":"Students & devices"}</NavLink>
       {staff.role!=="teacher"&&<NavLink href="/setup-code"><KeyRound/>PrimeBook setup code</NavLink>}
       {staff.role!=="teacher"&&<NavLink href="/enrol"><QrCode/>Enrol a PrimeBook</NavLink>}
       {staff.role!=="teacher"&&<NavLink href="/vouchers"><Wifi/>Wi-Fi vouchers</NavLink>}

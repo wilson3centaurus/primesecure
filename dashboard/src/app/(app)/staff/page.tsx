@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 import { AddStaffForm, StaffActions } from "./forms";
 import { Info } from "lucide-react";
+import { classOptions, type ClassRow } from "@/lib/classes";
+import { TeacherClassesForm } from "../teaching/forms";
 
 export const metadata: Metadata = { title: "Staff" };
 
@@ -41,10 +43,16 @@ export default async function StaffPage() {
     }
   }
   const manager = canManage(staff, school.id);
+  const [{ data: classRows }, { data: assigned }] = manager ? await Promise.all([
+    supabase.from("school_classes").select("id,form_level,class_name").eq("school_id", school.id),
+    supabase.from("teacher_classes").select("teacher_id,class_id").eq("school_id", school.id),
+  ]) : [{ data: [] }, { data: [] }];
+  const classes = classOptions((classRows ?? []) as ClassRow[]);
+  const assignedTo = (id: string) => (assigned ?? []).filter((row) => row.teacher_id === id).map((row) => row.class_id as string);
 
   return (
     <>
-      <PageHeader title="Staff" description={`People who can sign in to manage ${school.name}.`} />
+      <PageHeader title="Staff" description={`People who can sign in to ${school.name}. School admins manage everything; teachers see only the classes you tick for them and can publish notes and videos to those classes.`} />
       {emailsUnavailable && <div role="status" className="card mb-4 flex items-start gap-2.5 bg-panel p-3 text-xs text-muted"><Info size={15} className="mt-0.5 shrink-0"/><p>{!loginManagement && manager ? "Login management is unavailable in this environment. You can still view staff and change roles. Adding staff, resetting passwords and removing logins are unavailable." : "Some staff email addresses are unavailable. Staff names and roles are still shown."}</p></div>}
       {manager && loginManagement && <div className="card mb-5 p-4"><AddStaffForm /></div>}
       <div className="card divide-y divide-slate-100">
@@ -54,6 +62,7 @@ export default async function StaffPage() {
             <div>
               <div className="font-medium">{p.full_name || "—"}{p.id === staff.id && <span className="ml-2 text-xs text-slate-400">(you)</span>}</div>
               <div className="mt-1 text-xs text-muted">{emails.get(p.id) || "Email unavailable"}</div>
+              {manager && p.role === "teacher" && <TeacherClassesForm teacherId={p.id} classes={classes} selected={assignedTo(p.id)} />}
             </div>
             {manager && p.id !== staff.id && p.role !== "super_admin" ? (
               <StaffActions id={p.id} role={p.role} loginManagement={loginManagement} />
