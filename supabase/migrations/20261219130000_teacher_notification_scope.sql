@@ -19,11 +19,7 @@ begin
  ) select jsonb_build_object('total',(select count(*) from unread),'replies',(select count(*) from unread where kind='reply'),
  'support',(select count(*) from unread where kind='support'),'items',coalesce((select jsonb_agg(to_jsonb(t)) from (select * from unread order by created_at desc,id limit 25) t),'[]'::jsonb)) into result;
  return result;
-end $function$
-
-(1 row)
-ROLLBACK
-
-
-;
+end $function$;
+revoke all on function public.staff_notifications(uuid) from public, anon;
+grant execute on function public.staff_notifications(uuid) to authenticated, service_role;
 notify pgrst, 'reload schema';
