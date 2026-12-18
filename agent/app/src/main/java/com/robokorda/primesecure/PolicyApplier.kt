@@ -45,7 +45,10 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         // Private and unassigned PrimeBooks use fixed built-in policies instead of their system school's.
         val ownership = DeviceOwnershipStore(context).policy(context)
         val setupMode = runCatching { DeviceOwnershipStore(context).mode }.getOrDefault(SetupMode.STUDENT)
-        val policy = ownershipPolicy(serverPolicy, ownership)
+        // A wallpaper the student picked in PrimeSecure beats the school default (while the school allows
+        // choices). Without this the 60 s cached re-apply put the default back before the next check-in.
+        val studentWallpaper = ownership == OwnershipPolicy.SCHOOL && runCatching { WallpaperChoice.chosen(context) != null }.getOrDefault(false)
+        val policy = ownershipPolicy(serverPolicy, ownership).let { if (studentWallpaper) WallpaperChoice.override(it) else it }
         SettingsLockGuard.applySupportMessages(context, ownership == OwnershipPolicy.PRIVATE)
 
         val problems = mutableListOf<String>()
@@ -77,7 +80,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         }
         // Keep a locally selected wallpaper durable when the server policy does
         // not carry a fixed wallpaper (the choice is restored by CheckInWorker).
-        if (wallpaperUrl == null && !policy.optBoolean("allow_wallpaper_choice", false)) {
+        if (wallpaperUrl == null && !studentWallpaper && !policy.optBoolean("allow_wallpaper_choice", false)) {
             store.appliedWallpaperUrl = null
         }
 

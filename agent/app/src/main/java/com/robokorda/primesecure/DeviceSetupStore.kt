@@ -23,6 +23,18 @@ internal class DeviceOwnershipStore(context:Context) {
     }
     fun welcomeShown(){prefs.edit().remove("welcome_name").commit()}
 
+    /**
+     * A parent finished the enrolment form and the server accepted it, but the check-in that moves
+     * this PrimeBook out of the unassigned lock has not landed yet. HOME shows "unlocking" instead of
+     * the enrolment form meanwhile. Pair of (guardian first name, student first name).
+     */
+    val guardianEnrolledNames:Pair<String,String>? get()=
+        prefs.getString("guardian_enrolled_student",null)?.let { (prefs.getString("guardian_enrolled_guardian",null) ?: "") to it }
+    fun guardianEnrolled(guardian:String,student:String){
+        prefs.edit().putString("guardian_enrolled_guardian",guardian).putString("guardian_enrolled_student",student.ifBlank { "your student" }).commit()
+    }
+    fun clearGuardianEnrolled(){prefs.edit().remove("guardian_enrolled_guardian").remove("guardian_enrolled_student").commit()}
+
     /** Offline technician skip: the HMAC proof and the request secret it was made with, kept until registered. */
     val skipProof:String? get()=prefs.getString("skip_proof",null)
     val skipSecret:String? get()=prefs.getString("skip_secret",null)
@@ -53,6 +65,7 @@ internal class DeviceOwnershipStore(context:Context) {
         val newStatus=profile.optString("assignment_status").takeIf { it=="assigned"||it=="unassigned" } ?: return false
         val welcomed=unassigned&&newStatus=="assigned"&&newMode==SetupMode.STUDENT
         save(newMode,newStatus)
+        if(newStatus=="assigned")clearGuardianEnrolled()
         if(welcomed)queueWelcome(profile.optString("student_name").takeIf { it.isNotBlank()&&it!="null" })
         return welcomed
     }

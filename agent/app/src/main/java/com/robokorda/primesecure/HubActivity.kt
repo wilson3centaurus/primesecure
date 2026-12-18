@@ -15,6 +15,10 @@ import java.io.File
 
 /** Bundled offline UI. Credentials stay native; remote navigation is blocked. */
 class HubActivity : Activity() {
+    companion object {
+        /** Open straight at About Device > Device password (used by the Settings screen-lock redirect). */
+        const val EXTRA_OPEN_PASSWORD = "open_password"
+    }
     private val scope = MainScope()
     private lateinit var web: WebView
     private lateinit var hub: HubStore
@@ -100,6 +104,11 @@ class HubActivity : Activity() {
         setContentView(web); web.loadUrl(StudentUiUpdates.ORIGIN+"index.html"); web.postDelayed(uiTimeout,10000)
         if (!offlineFirstBootTest) HubSync.schedule(this)
         pinOnce()
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // singleTask: a second launch (for example from the Settings screen-lock redirect) arrives here.
+        setIntent(intent); lastState = null
     }
     override fun onResume() {
         super.onResume(); if (!::hub.isInitialized) return
@@ -215,6 +224,9 @@ class HubActivity : Activity() {
                     }
                     if(intent.getBooleanExtra("open_chat",false)) {
                         intent.removeExtra("open_chat");web.evaluateJavascript("window.openSupport()",null)
+                    }
+                    if(intent.getBooleanExtra(EXTRA_OPEN_PASSWORD,false)) {
+                        intent.removeExtra(EXTRA_OPEN_PASSWORD);web.evaluateJavascript("window.openPasswordSettings?.()",null)
                     }
                 };lastState=data
             }
@@ -336,16 +348,15 @@ class HubActivity : Activity() {
                             if(action=="chat_read")Notifications.cancelStudentChat(this@HubActivity)
                         }
                         "device_password" -> {
-                            if (AgentStore(this@HubActivity).isEnrolled && PasswordRecovery.status(this@HubActivity) == "ready") {
-                                toast("Password changes are not available here.")
-                                return@launch
-                            }
+                            // Students set and change their own device password here (Settings' screen-lock
+                            // pages send them to this form). The school can still reset it if it is forgotten.
                             PasswordRecovery.activate(this@HubActivity)
                             if(PasswordRecovery.status(this@HubActivity)=="ready") {
-                                PasswordRecovery.reset(this@HubActivity,a);toast("Device password changed. Your school can reset it if you forget it.")
+                                PasswordRecovery.reset(this@HubActivity,a);toast("Done! Your device password is set. Forgot it one day? Your school can reset it, no files lost.")
+                                runtimeAt=0L;refresh()
                                 val chosen=a.getString("password")
                                 launch { runCatching { PasswordVault.upload(this@HubActivity,chosen) }.onFailure { DeviceLog.event(this@HubActivity,"warning","recovery","password_vault_upload_failed",it) } }
-                            } else toast("Complete password recovery activation first.")
+                            } else toast("One quick step first: confirm your current password when Android asks, then try again.")
                         }
                         "sync" -> { HubSync.schedule(this@HubActivity, force=true); OfflineWorker.schedule(this@HubActivity, force=true); CheckInWorker.runNow(this@HubActivity); SetupProgress.reportSoon(this@HubActivity, final=true); TelemetryWorker.schedule(this@HubActivity); toast("Refreshing the school catalog now. Saved downloads will resume."); delay(1000); refresh() }
                         "pin" -> pinOnce(true)

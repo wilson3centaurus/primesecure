@@ -40,8 +40,8 @@ class AdminReceiver : DeviceAdminReceiver() {
             dpm(context).resetPasswordWithToken(component(context), null, android.util.Base64.decode(token, android.util.Base64.NO_WRAP), 0)
         }.getOrDefault(false)
         DeviceLog.record(context, if (reverted) "warning" else "error", "policy", if (reverted) "settings_password_reverted" else "settings_password_revert_failed")
-        if (reverted) Notifications.schoolSync(context, "Screen lock removed",
-            "PrimeBook passwords are set by your school so they can be recovered. Ask your school to set one for you.")
+        if (reverted) Notifications.schoolSync(context, "Let's set that password in PrimeSecure",
+            "Device passwords live in PrimeSecure > About Device, so your school can always help you back in. Open PrimeSecure to set yours.")
     }
 
     override fun onLockTaskModeEntering(context: Context, intent: Intent, pkg: String) {

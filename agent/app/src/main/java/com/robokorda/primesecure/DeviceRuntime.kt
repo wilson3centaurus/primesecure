@@ -33,6 +33,7 @@ object DeviceRuntime {
         return JSONObject().put("storage", JSONObject().put("total", stat.totalBytes).put("free", stat.availableBytes).put("used", stat.totalBytes - stat.availableBytes)
             .put("school_content", schoolBytes).put("categories", categories).put("partial_inventory", true))
             .put("recovery", PasswordRecovery.status(context)).put("recovery_before_unlock",BootRecovery.registered(context)).put("online", Connectivity.online(context))
+            .put("device_secure", runCatching { context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure }.getOrDefault(false))
             .put("location",locationDiagnostics(context))
             .put("prime_id",WifiInventory.primeId(context) ?: JSONObject.NULL)
             .put("wifi",WifiInventory.collect(context))
