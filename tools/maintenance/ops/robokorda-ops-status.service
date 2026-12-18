@@ -1,0 +1,7 @@
+[Unit]
+Description=RoboKorda Ops - refresh status.json for the Ops page
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/robokorda-ops-status.py
+Nice=10

@@ -1,0 +1,12 @@
+[Unit]
+Description=RoboKorda Ops - block public access to Docker admin/database ports
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/robokorda-docker-firewall.sh
+
+[Install]
+WantedBy=docker.service multi-user.target

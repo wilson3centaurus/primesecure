@@ -1,0 +1,11 @@
+[Unit]
+Description=RoboKorda Ops - weekly apt upgrade
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/robokorda-weekly-upgrade.sh
+StandardOutput=append:/var/log/robokorda-ops/upgrade.log
+StandardError=append:/var/log/robokorda-ops/upgrade.log
+TimeoutStartSec=2h

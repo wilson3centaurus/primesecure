@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>RoboKorda Ops</title>
+<style>
+  :root{--bg:#0b1020;--panel:#121a2e;--panel2:#18223b;--line:#24304d;--text:#e6ebf5;--muted:#8b97b3;
+        --accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--cyan:#06b6d4;--violet:#8b5cf6}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#1b2a55 0,transparent 60%),var(--bg);color:var(--text);
+       font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:inherit;text-decoration:none}
+  header{display:flex;align-items:center;gap:16px;padding:18px 28px;border-bottom:1px solid var(--line);
+         position:sticky;top:0;background:rgba(11,16,32,.85);backdrop-filter:blur(8px);z-index:5}
+  .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--violet));
+        display:grid;place-items:center;font-weight:800;font-size:17px;letter-spacing:-.5px}
+  h1{font-size:18px;margin:0}
+  .sub{color:var(--muted);font-size:12.5px}
+  .grow{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--panel2);
+        border:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+  button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+         padding:6px 12px;cursor:pointer} button:hover{border-color:var(--accent)}
+  main{padding:22px 28px 60px;max-width:1500px;margin:0 auto}
+  .grid{display:grid;gap:14px}
+  .kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .launch{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+  .two{grid-template-columns:1.4fr 1fr} @media(max-width:1000px){.two{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .card h2 .grow{flex:1}
+  section{margin-top:22px}
+  .kpi .v{font-size:26px;font-weight:700;letter-spacing:-.5px}
+  .kpi .l{color:var(--muted);font-size:12px;margin-top:2px}
+  .bar{height:6px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .6s}
+  .tile{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);
+        transition:transform .12s,border-color .12s}
+  .tile:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .ico{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;font-size:18px;flex:none}
+  .tile b{display:block;font-size:14px} .tile span{color:var(--muted);font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
+  td{padding:7px 8px;border-bottom:1px solid rgba(36,48,77,.5);vertical-align:top}
+  tr:hover td{background:rgba(59,130,246,.05)}
+  .badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600}
+  .b-ok{background:rgba(34,197,94,.15);color:#4ade80} .b-warn{background:rgba(245,158,11,.15);color:#fbbf24}
+  .b-bad{background:rgba(239,68,68,.15);color:#f87171} .b-mute{background:var(--panel2);color:var(--muted)}
+  input[type=search]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;width:220px}
+  .muted{color:var(--muted)} .mono{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px} .kv div:nth-child(odd){color:var(--muted)}
+  .scroll{max-height:420px;overflow:auto}
+  svg.spark{width:100%;height:120px;display:block}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:6px}
+  .legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tabs button.on{background:var(--accent);border-color:var(--accent)}
+  .alert{padding:10px 12px;border-radius:10px;margin-bottom:8px;font-size:13px;border:1px solid}
+  .alert.warn{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.35)}
+  .alert.bad{background:rgba(239,68,68,.08);border-color:rgba(239,68,68,.35)}
+  .alert.ok{background:rgba(34,197,94,.08);border-color:rgba(34,197,94,.3)}
+  footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">RK</div>
+  <div><h1>RoboKorda Ops</h1><div class="sub" id="host">connecting…</div></div>
+  <div class="grow"></div>
+  <span class="pill"><span class="dot" id="tsdot"></span><span id="tstext">Tailscale</span></span>
+  <span class="pill"><span class="dot" id="livedot"></span><span id="updated">–</span></span>
+  <button id="pause" title="Pause auto-refresh">Pause</button>
+</header>
+<main>
+  <div id="alerts"></div>
+
+  <section style="margin-top:0">
+    <div class="grid kpis" id="kpis"></div>
+  </section>
+
+  <section>
+    <div class="card"><h2>Launch</h2><div class="grid launch" id="launch"></div></div>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Performance <span class="grow"></span><span class="muted" style="text-transform:none;letter-spacing:0" id="histspan"></span></h2>
+      <svg class="spark" id="spark" viewBox="0 0 600 120" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><i style="background:var(--accent)"></i>CPU %</span><span><i style="background:var(--violet)"></i>Memory %</span></div>
+      <div class="kv" style="margin-top:14px" id="sysinfo"></div>
+    </div>
+    <div class="card">
+      <h2>Schedules &amp; automatic tasks</h2>
+      <table><thead><tr><th>Task</th><th>Next</th><th>Last</th></tr></thead><tbody id="timers"></tbody></table>
+      <p class="muted" style="font-size:12px;margin:10px 0 0">Change or pause any schedule in <a class="cl" data-path="/system/services#/?type=timer" style="color:var(--accent)">Cockpit → Services → Timers</a>. Server clock is <span id="tz"></span>.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Containers <span class="grow"></span>
+      <span class="tabs" id="ctabs"></span>
+      <input type="search" id="cfilter" placeholder="Filter containers…">
+    </h2>
+    <div class="scroll"><table><thead><tr><th data-k="project">Project</th><th data-k="name">Name</th><th data-k="state">State</th><th data-k="cpu">CPU</th><th data-k="mem">Memory</th><th data-k="ports">Host ports</th><th data-k="status">Status</th></tr></thead><tbody id="ctbody"></tbody></table></div>
+  </section>
+
+  <section class="grid two">
+    <div class="card"><h2>Services</h2><div class="scroll"><table><thead><tr><th>Unit</th><th>Active</th><th>On boot</th></tr></thead><tbody id="services"></tbody></table></div>
+      <h2 style="margin-top:16px">pm2 apps</h2><table><thead><tr><th>App</th><th>Status</th><th>Restarts</th><th>CPU</th><th>Memory</th></tr></thead><tbody id="pm2"></tbody></table></div>
+    <div class="card"><h2>Backups</h2><div class="kv" id="backups"></div>
+      <h2 style="margin-top:16px">Updates</h2><div class="kv" id="updates"></div>
+      <details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Pending packages</summary><div class="mono muted" id="pkgs" style="margin-top:6px"></div></details>
+    </div>
+  </section>
+
+  <section class="grid two">
+    <div class="card"><h2>Security</h2><div class="kv" id="security"></div></div>
+    <div class="card"><h2>Tailnet devices</h2><table><thead><tr><th>Device</th><th>OS</th><th>Online</th></tr></thead><tbody id="peers"></tbody></table></div>
+  </section>
+
+  <footer>RoboKorda Ops · private over Tailscale · read-only status refreshed every 30 s by <span class="mono">robokorda-ops-status.timer</span> · actions happen in Cockpit</footer>
+</main>
+<script>
+const H = location.hostname;
+const url = (port, path = "", proto = "http") => `${proto}://${H}:${port}${path}`;
+const COCKPIT = p => url(9090, p); // http is fine: only reachable inside the WireGuard-encrypted tailnet
+const LAUNCH = [
+  ["Server overview", "Cockpit · CPU, memory, disk, network", "🖥️", "#1d4ed8", COCKPIT("/system")],
+  ["Web terminal", "Root shell via sudo, in the browser", "⌨️", "#0f766e", COCKPIT("/system/terminal")],
+  ["Software updates", "apt update / upgrade with one click", "⬆️", "#7c3aed", COCKPIT("/updates")],
+  ["Services & timers", "Restart services, edit schedules", "⏱️", "#b45309", COCKPIT("/system/services#/?type=timer")],
+  ["Files", "Browse and edit config & project files", "📁", "#0369a1", COCKPIT("/files")],
+  ["Logs", "Journal with filters and search", "📜", "#475569", COCKPIT("/system/logs")],
+  ["Storage", "Disks, mounts, usage", "💽", "#be185d", COCKPIT("/storage")],
+  ["Reboot / shut down", "Cockpit power menu (top right of Overview)", "🔁", "#b91c1c", COCKPIT("/system")],
+  ["Supabase Studio", "Tables, schemas, SQL editor, auth", "🗄️", "#15803d", url(8000)],
+  ["Portainer", "Docker stacks, containers, volumes", "🐳", "#0e7490", url(9000)],
+  ["Uptime Kuma", "Uptime monitors & alerts", "📈", "#4d7c0f", url(3001)],
+];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const gb = b => (b / 1073741824).toFixed(b > 107374182400 ? 0 : 1) + " GB";
+const mb = b => b > 1073741824 ? gb(b) : (b / 1048576).toFixed(0) + " MB";
+const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+const rel = iso => { if (!iso) return "–"; const s = (new Date(iso) - Date.now()) / 1000, a = Math.abs(s);
+  const t = a < 3600 ? Math.round(a / 60) + "m" : a < 172800 ? Math.round(a / 3600) + "h" : Math.round(a / 86400) + "d"; return s > 0 ? "in " + t : t + " ago"; };
+const local = iso => iso ? new Date(iso).toLocaleString([], {weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}) : "";
+const badge = (txt, kind) => `<span class="badge b-${kind}">${esc(txt)}</span>`;
+const lvl = (v, w, b) => v >= b ? "bad" : v >= w ? "warn" : "ok";
+
+$("launch").innerHTML = LAUNCH.map(([t, d, i, c, u]) =>
+  `<a class="tile" href="${u}" target="_blank" rel="noopener"><div class="ico" style="background:${c}">${i}</div><div><b>${t}</b><span>${d}</span></div></a>`).join("");
+document.querySelectorAll(".cl").forEach(a => { a.href = COCKPIT(a.dataset.path); a.target = "_blank"; });
+
+let paused = false, data = null, ctab = "all", csort = ["project", 1];
+$("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; if (!paused) load(); };
+$("cfilter").oninput = () => renderContainers();
+document.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
+  csort = [th.dataset.k, csort[0] === th.dataset.k ? -csort[1] : 1]; renderContainers(); });
+
+function kpi(label, value, sub, pct, kind) {
+  return `<div class="card kpi"><div class="v">${value}</div><div class="l">${label}${sub ? " · " + sub : ""}</div>` +
+    (pct != null ? `<div class="bar"><i style="width:${Math.min(100, pct)}%;background:var(--${kind === "ok" ? "accent" : kind === "warn" ? "warn" : "bad"})"></i></div>` : "") + `</div>`;
+}
+
+function renderSpark(h) {
+  if (!Array.isArray(h) || h.length < 2) { $("spark").innerHTML = ""; return; }
+  const W = 600, Hh = 120, n = h.length, x = i => (i / (n - 1)) * W, y = v => Hh - (v / 100) * (Hh - 6) - 3;
+  const path = idx => h.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r[idx]).toFixed(1)}`).join("");
+  const area = `${path(1)}L${W},${Hh}L0,${Hh}Z`;
+  $("spark").innerHTML = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6" stop-opacity=".35"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>` +
+    [25, 50, 75].map(v => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#24304d" stroke-dasharray="3 4"/>`).join("") +
+    `<path d="${area}" fill="url(#g)"/><path d="${path(1)}" fill="none" stroke="#3b82f6" stroke-width="2"/><path d="${path(2)}" fill="none" stroke="#8b5cf6" stroke-width="2"/>`;
+  $("histspan").textContent = "last " + dur(h[n - 1][0] - h[0][0]);
+}
+
+function renderContainers() {
+  const list = Array.isArray(data?.containers) ? data.containers : [];
+  const projects = ["all", ...new Set(list.map(c => c.project || "standalone"))];
+  $("ctabs").innerHTML = projects.map(p => `<button class="${p === ctab ? "on" : ""}" data-p="${esc(p)}">${esc(p)}${p === "all" ? ` (${list.length})` : ""}</button>`).join("");
+  $("ctabs").querySelectorAll("button").forEach(b => b.onclick = () => { ctab = b.dataset.p; renderContainers(); });
+  const q = $("cfilter").value.toLowerCase();
+  const num = v => parseFloat(String(v || "0").replace(/[^\d.]/g, "")) || 0;
+  const rows = list.filter(c => (ctab === "all" || (c.project || "standalone") === ctab) &&
+      (!q || JSON.stringify(c).toLowerCase().includes(q)))
+    .sort((a, b) => { const [k, d] = csort; const va = k === "cpu" ? num(a[k]) : String(a[k] || ""), vb = k === "cpu" ? num(b[k]) : String(b[k] || "");
+      return (va > vb ? 1 : va < vb ? -1 : 0) * d; });
+  $("ctbody").innerHTML = rows.map(c => {
+    const st = c.state === "running" ? (/unhealthy/.test(c.status) ? "warn" : "ok") : c.state === "exited" ? "bad" : "mute";
+    return `<tr><td class="muted">${esc(c.project || "—")}</td><td class="mono">${esc(c.name)}</td><td>${badge(c.state, st)}</td>` +
+      `<td>${esc(c.cpu || "")}</td><td>${esc(c.mem || "")}</td><td class="mono">${esc(c.ports || "")}</td><td class="muted">${esc(c.status)}</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">No containers match.</td></tr>`;
+}
+
+function render(d) {
+  const s = d.system || {}, u = d.updates || {}, b = d.backups || {}, sec = d.security || {}, ts = d.tailscale || {};
+  $("host").textContent = `${s.hostname || "?"} · ${s.os || ""} · up ${dur(s.uptime_s || 0)}`;
+  $("tz").textContent = s.timezone || "";
+  const tsOk = ts.state === "Running";
+  $("tsdot").className = "dot " + (tsOk ? "ok" : "warn");
+  $("tstext").textContent = tsOk ? `Tailscale ${(ts.ips || [])[0] || ""}` : `Tailscale: ${ts.state || "?"}`;
+
+  const memPct = s.mem_total ? 100 * s.mem_used / s.mem_total : 0, diskPct = s.disk_total ? 100 * s.disk_used / s.disk_total : 0;
+  const loadPct = s.cores ? 100 * (s.load?.[0] || 0) / s.cores : 0;
+  const running = (Array.isArray(d.containers) ? d.containers : []).filter(c => c.state === "running").length;
+  const total = Array.isArray(d.containers) ? d.containers.length : 0;
+  $("kpis").innerHTML = [
+    kpi("CPU", (s.cpu_percent ?? 0).toFixed(0) + "%", `${s.cores} cores`, s.cpu_percent, lvl(s.cpu_percent, 70, 90)),
+    kpi("Memory", memPct.toFixed(0) + "%", `${gb(s.mem_used || 0)} / ${gb(s.mem_total || 0)}`, memPct, lvl(memPct, 75, 90)),
+    kpi("Disk /", diskPct.toFixed(0) + "%", `${gb(s.disk_free || 0)} free`, diskPct, lvl(diskPct, 80, 90)),
+    kpi("Load (1m)", (s.load?.[0] ?? 0).toFixed(2), `${(s.load || []).slice(1).join(" / ")}`, loadPct, lvl(loadPct, 70, 100)),
+    kpi("Containers", `${running}/${total}`, "running", total ? 100 * running / total : 0, running === total ? "ok" : "warn"),
+    kpi("Updates", u.pending ?? "–", `${u.security ?? 0} security${u.reboot_required ? " · reboot needed" : ""}`, null),
+    kpi("Last DB backup", b.newest_age_h != null ? rel(new Date(Date.now() - b.newest_age_h * 3600e3).toISOString()) : "none", b.newest_bytes ? mb(b.newest_bytes) : "", null),
+  ].join("");
+
+  const alerts = [];
+  if (b.newest_age_h == null || b.newest_age_h > 26) alerts.push(["bad", "Database backup is older than 26 hours — check /var/log/primesecure-db-backup.log."]);
+  if (diskPct > 85) alerts.push(["bad", `Disk is ${diskPct.toFixed(0)}% full.`]);
+  (d.services?.failed || []).forEach(f => alerts.push(["bad", `Failed unit: ${f}`]));
+  (Array.isArray(d.containers) ? d.containers : []).filter(c => c.state !== "running").forEach(c => alerts.push(["warn", `Container ${c.name} is ${c.state} (${c.status}).`]));
+  (Array.isArray(d.pm2) ? d.pm2 : []).filter(p => p.restarts > 200).forEach(p => alerts.push(["warn", `pm2 app ${p.name} has restarted ${p.restarts} times — it is crash-looping.`]));
+  if (u.reboot_required) alerts.push(["warn", `A reboot is required to finish updates (${(u.reboot_pkgs || []).join(", ")}). The scheduled reboot will handle it, or reboot from Cockpit.`]);
+  if (sec.sshd?.passwordauthentication === "yes") alerts.push(["warn", "SSH password login is enabled for root. Recommended: keys only + fail2ban."]);
+  $("alerts").innerHTML = alerts.map(([k, m]) => `<div class="alert ${k}">${esc(m)}</div>`).join("");
+
+  renderSpark(d.history);
+  $("sysinfo").innerHTML = [["Kernel", s.kernel], ["Booted", s.boot], ["Swap", `${mb(s.swap_used || 0)} / ${mb(s.swap_total || 0)}`],
+    ["Docker disk", (s.docker_disk || []).map(l => l.split("|")).map(([t, sz, r]) => `${t} ${sz} (reclaimable ${r})`).join("<br>")]]
+    .map(([k, v]) => `<div>${k}</div><div>${k === "Docker disk" ? v : esc(v)}</div>`).join("");
+
+  $("timers").innerHTML = (Array.isArray(d.schedules) ? d.schedules : []).map(t =>
+    `<tr><td><b>${esc(t.unit.replace(/\.timer$/, ""))}</b><div class="muted" style="font-size:12px">${esc(t.activates)}</div></td>` +
+    `<td>${t.next ? `${esc(rel(t.next))}<div class="muted" style="font-size:12px">${esc(local(t.next))}</div>` : "–"}</td><td class="muted">${esc(rel(t.last))}</td></tr>`).join("");
+
+  renderContainers();
+
+  $("services").innerHTML = (d.services?.list || []).map(x =>
+    `<tr><td class="mono">${esc(x.name)}</td><td>${badge(x.active, x.active === "active" ? "ok" : x.active === "inactive" ? "mute" : "bad")}</td><td class="muted">${esc(x.enabled)}</td></tr>`).join("");
+  $("pm2").innerHTML = (Array.isArray(d.pm2) ? d.pm2 : []).map(p =>
+    `<tr><td class="mono">${esc(p.name)}</td><td>${badge(p.status, p.status === "online" ? "ok" : "bad")}</td><td>${p.restarts > 200 ? badge(p.restarts, "warn") : esc(p.restarts)}</td><td>${esc(p.cpu)}%</td><td>${mb(p.mem || 0)}</td></tr>`).join("");
+
+  $("backups").innerHTML = [["Newest dump", b.newest || "none"], ["Age", b.newest_age_h != null ? b.newest_age_h + " h" : "–"],
+    ["Dumps kept", `${b.count ?? 0} (${mb(b.total_bytes || 0)})`], ["OS image backups", b.os_images || "–"],
+    ["Last log", `<span class="mono">${esc(b.last_log)}</span>`]].map(([k, v]) => `<div>${k}</div><div>${k === "Last log" ? v : esc(v)}</div>`).join("");
+  const lw = u.last_weekly || {};
+  $("updates").innerHTML = [["Pending", `${u.pending ?? 0} (${u.security ?? 0} security)`], ["Reboot required", u.reboot_required ? "yes" : "no"],
+    ["Last weekly upgrade", lw.finished ? `${local(lw.finished)} · exit ${lw.exit}` : "not run yet"],
+    ["Last scheduled reboot", u.last_scheduled_reboot ? local(u.last_scheduled_reboot) : "not run yet"]]
+    .map(([k, v]) => `<div>${k}</div><div>${esc(v)}</div>`).join("");
+  $("pkgs").textContent = (u.packages || []).join("  ") || "none";
+
+  $("security").innerHTML = [["Firewall (UFW)", sec.ufw], ["Docker port guard", `${sec.docker_port_guard} · blocks ${(sec.guarded_ports || []).join(", ")}`],
+    ["Public listening ports", (sec.listening_public || []).join(", ")], ["SSH password auth", sec.sshd?.passwordauthentication],
+    ["SSH root login", sec.sshd?.permitrootlogin], ["Failed SSH logins (24h)", sec.ssh_failed_24h],
+    ["Top sources", (sec.ssh_top_sources || []).map(([n, ip]) => `${ip} ×${n}`).join(", ") || "–"], ["fail2ban", sec.fail2ban]]
+    .map(([k, v]) => `<div>${k}</div><div>${esc(v)}</div>`).join("");
+  $("peers").innerHTML = (ts.peers || []).map(p => `<tr><td>${esc(p.name)}</td><td class="muted">${esc(p.os)}</td><td>${badge(p.online ? "online" : "offline", p.online ? "ok" : "mute")}</td></tr>`).join("") ||
+    `<tr><td colspan="3" class="muted">No other devices yet.</td></tr>`;
+
+  const age = (Date.now() - new Date(d.generated)) / 1000;
+  $("livedot").className = "dot " + (age < 90 ? "ok" : age < 300 ? "warn" : "bad");
+  $("updated").textContent = "updated " + (age < 60 ? Math.round(age) + "s ago" : rel(d.generated));
+}
+
+async function load() {
+  try {
+    const r = await fetch("status.json?t=" + Date.now(), {cache: "no-store"});
+    data = await r.json(); render(data);
+  } catch (e) { $("livedot").className = "dot bad"; $("updated").textContent = "status unavailable"; }
+}
+load();
+setInterval(() => { if (!paused && !document.hidden) load(); }, 15000);
+</script>
+</body>
+</html>

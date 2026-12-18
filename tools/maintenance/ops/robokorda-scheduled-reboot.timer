@@ -1,0 +1,9 @@
+[Unit]
+Description=RoboKorda Ops - maintenance reboot, 1st and 3rd Sunday 04:30 server time (05:30 Harare)
+
+[Timer]
+OnCalendar=Sun *-*-01..07,15..21 04:30:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
