@@ -168,6 +168,24 @@ export async function deleteDevice(_prev: FormState, formData: FormData): Promis
   redirect("/devices");
 }
 
+/** Removes the screen lock (no password at all). PrimeSecure 0.9.65+; the stored copy is deleted too. */
+const REMOVE_PASSWORD_MIN_CODE = 97;
+export async function removeDevicePassword(_prev:FormState,form:FormData):Promise<FormState> {
+ const staff=await requireStaff(),id=String(form.get("device_id")||"");const ctx=await deviceForManager(id);
+ if(!ctx)return {error:"School administrator access required."};
+ if(form.get("confirm")!=="on")return {error:"Tick the box to confirm."};
+ const {data:device}=await ctx.supabase.from("devices").select("agent_version_code").eq("id",id).maybeSingle();
+ if((device?.agent_version_code??0)<REMOVE_PASSWORD_MIN_CODE)return {error:"This PrimeBook needs PrimeSecure 0.9.65 or newer first. Publish it, let the PrimeBook update, then try again."};
+ const {data:runtime}=await ctx.supabase.from("device_runtime").select("readings,reported_at").eq("device_id",id).maybeSingle();
+ if(runtime?.readings?.recovery!=="ready"||Date.now()-Date.parse(runtime.reported_at)>86400000)return {error:"Recovery must be active and recently reported by this PrimeBook. Ask it to check in first."};
+ const {data:pending}=await ctx.supabase.from("commands").select("id").eq("device_id",id).eq("type","reset_password").in("status",["pending","delivered"]);
+ if(pending?.length)return {error:"A password change is already waiting for this PrimeBook."};
+ const {error}=await ctx.supabase.from("commands").insert({device_id:id,type:"reset_password",payload:{remove:true,expires_at:new Date(Date.now()+30*60000).toISOString()},created_by:staff.id});
+ if(error)return {error:error.message};
+ if(hasAdminConfig())await createAdminClient().schema("primesecure").from("password_vault").delete().eq("device_id",id).then(({error:e})=>{if(e)console.error("password vault delete failed",e)});
+ revalidatePath(`/devices/${id}`);return {ok:"Done! The password comes off as soon as the PrimeBook is online (within 30 minutes, or the request expires). No password needed to open it after that."};
+}
+
 const SETTABLE = ["active", "suspended", "locked", "retired"] as const;
 export async function resetDevicePassword(_prev:FormState,form:FormData):Promise<FormState> {
  const staff=await requireStaff(),id=String(form.get('device_id')||'');const ctx=await deviceForManager(id);

@@ -53,12 +53,15 @@ object PasswordRecovery {
     fun reset(context: Context, payload: JSONObject): JSONObject {
         payload.stringOrNull("expires_at")?.let { check(java.time.Instant.parse(it).toEpochMilli()>System.currentTimeMillis()) { "This temporary password reset has expired. Ask the administrator to send a new one." } }
         check(status(context) == "ready") { "Recovery must first be activated on this Primebook while its student can unlock it." }
-        val password = payload.getString("password")
-        require(password.length in 6..64) { "Choose a temporary password between 6 and 64 characters." }
+        // {"remove": true} (dashboard "Remove password", 0.9.65+): no screen lock at all.
+        val remove = payload.optBoolean("remove")
+        val password = if (remove) null else payload.getString("password")
+            .also { require(it.length in 6..64) { "Choose a temporary password between 6 and 64 characters." } }
         val token = Base64.decode(prefs(context).getString("token", null) ?: error("Recovery token unavailable"), Base64.NO_WRAP)
         PasswordChangeGuard.expect(context)
         check(AdminReceiver.dpm(context).resetPasswordWithToken(AdminReceiver.component(context), password, token, 0)) { "Android rejected the password reset. Check the device's password policy." }
-        return JSONObject().put("reset", true)
+        DeviceLog.event(context, "info", "recovery", if (remove) "password_removed_by_school" else "password_reset_by_school")
+        return JSONObject().put("reset", true).put("removed", remove)
     }
     /** The saved escrow token for this enrollment, if any (used only on this device). */
     internal fun token(context: Context): ByteArray? = runCatching {
