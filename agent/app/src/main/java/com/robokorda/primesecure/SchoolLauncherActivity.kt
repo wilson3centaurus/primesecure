@@ -72,6 +72,11 @@ class SchoolLauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Factory Autopilot enrolled this PrimeBook but was interrupted (agent self-update restart): resume it.
+        if (FactoryAutopilot.resumeNeeded(this)) {
+            startActivity(Intent(this, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         // This also repairs HOME after a process restart or an OEM launcher
         // temporarily wins resolution while setup is incomplete.
         SchoolSetupHome.reconcile(this)

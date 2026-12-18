@@ -505,25 +505,7 @@ class DeviceSetupActivity : Activity() {
 
     private suspend fun enrollAndPrepare(token: String) {
         if (AdminReceiver.isDeviceOwner(this)) {
-            SchoolSetupHome.makePreferred(this)
-            val ownership = SetupMode.fromWire(setup.ownershipMode) ?: mode ?: SetupMode.STUDENT
-            val assignment = setup.assignmentStatus ?: "assigned"
-            DeviceOwnershipStore(this).save(ownership, assignment)
-            val displayName = setup.studentName ?: when {
-                ownership == SetupMode.STAFF -> "RoboKorda System"
-                assignment == "unassigned" -> "No student assigned"
-                else -> "Student"
-            }
-            val identity = JSONObject()
-                .put("student_name", displayName)
-                .put("ownership_mode", ownership.wire)
-                .put("assignment_status", assignment)
-                .put("school_name", setup.schoolName ?: "Your school")
-                .put("class_form", setup.classForm?.toIntOrNull())
-                .put("class_section", setup.classSection)
-                .put("assignment_date", setup.assignmentDate)
-            CheckInWorker.enroll(this, token, identity)
-            Provisioning.finishSystemSetup(this); setup.clear(); finish()
+            SetupEnrollment.enrollAsOwner(this, setup, mode, token); finish()
         } else {
             val reason = Provisioning.unavailableReason(this)
             if (reason != null) throw IllegalStateException(reason)

@@ -48,6 +48,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Factory Autopilot powers the PrimeBook off after setup. Privileged: allow-listed in the V29
+         image's privapp-permissions-robokorda.xml. Without the allow-list it is simply not granted. -->
+    <uses-permission android:name="android.permission.SHUTDOWN" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REBOOT" tools:ignore="ProtectedPermissions" />
 
     <!-- Package visibility (targetSdk 30+): enough to list launchable apps and find the home app. -->
     <queries>
@@ -146,6 +150,10 @@
             android:lockTaskMode="if_whitelisted" android:resizeableActivity="false" android:supportsPictureInPicture="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
         <activity android:name=".SetupWifiActivity" android:exported="false" android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:lockTaskMode="if_whitelisted" android:resizeableActivity="false" android:supportsPictureInPicture="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
+        <activity android:name=".FactoryAutopilotActivity" android:exported="false" android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted" android:resizeableActivity="false" android:supportsPictureInPicture="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />

@@ -30,6 +30,16 @@ fun setupSkipHash(): String {
         .joinToString("") { "%02x".format(it) }
 }
 
+// Factory Autopilot (V29+): HMAC(SETUP_SKIP_SECRET, "factory-autopilot-v1"). The device-setup function
+// derives the same key, so the value compiled into the APK never reveals the technician skip key.
+fun factoryAutopilotKey(): String {
+    val secret = setupSkipSecret()
+    if (secret.length < 12) return ""
+    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+    mac.init(javax.crypto.spec.SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+    return mac.doFinal("factory-autopilot-v1".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}
+
 // V21 shipped with no backend URL/key compiled in, so setup failed with
 // "PrimeSecure server key is not configured". Refuse to build a distributable
 // APK without them. Supply them via PRIMESECURE_URL / PRIMESECURE_ANON_KEY or
@@ -73,6 +83,8 @@ android {
         buildConfigField("String", "SCHOOL_ID", "\"${setting("primesecure.schoolId", "PRIMESECURE_SCHOOL_ID").ifBlank { "14eea188-73b1-40bc-8f8d-15afbea27ffa" }}\"")
         buildConfigField("boolean", "FIRST_BOOT_TEST_MODE", (System.getenv("FIRST_BOOT_TEST_MODE") == "true").toString())
         buildConfigField("String", "SETUP_SKIP_HASH", "\"${setupSkipHash()}\"")
+        buildConfigField("String", "FACTORY_AUTOPILOT_KEY", "\"${factoryAutopilotKey()}\"")
+        buildConfigField("String", "FACTORY_AUTOPILOT_SSID", "\"${setting("primesecure.factorySsid", "FACTORY_AUTOPILOT_SSID").ifBlank { "STARLINK" }}\"")
         // Same monotonically increasing epoch used by the UI publisher. A newer
         // APK must never load an older cached web interface over its bundled UI.
         buildConfigField("int", "UI_BUNDLED_VERSION", maxOf((System.currentTimeMillis() - 1767225600000L) / 1000, signedUiVersion + 1).toString())

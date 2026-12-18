@@ -5,7 +5,7 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 import { UploadQueueProvider } from "@/components/upload-queue";
 import { getCurrentSchool, getVisibleSchools, requireStaff, ROLE_LABEL } from "@/lib/auth";
 import Image from "next/image";
-import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, BadgeCheck, ShieldAlert, QrCode, Wifi } from "lucide-react";
+import { LayoutDashboard, Laptop, Mail, FolderOpen, AppWindow, MessageCircle, Users, School, Download, Settings, BarChart3, ClipboardList, LogOut, KeyRound, BadgeCheck, ShieldAlert, QrCode, Wifi, Factory } from "lucide-react";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const staff = await requireStaff();
@@ -34,6 +34,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <NavLink href="/staff"><Users/>Staff</NavLink>
       {staff.role==="super_admin"&&<NavLink href="/schools"><School/>Schools</NavLink>}
       {staff.role==="super_admin"&&<NavLink href="/agent"><Download/>Agent updates</NavLink>}
+      {staff.role==="super_admin"&&<NavLink href="/factory"><Factory/>Factory autopilot</NavLink>}
     </nav></div>
     <div className="mt-auto border-t border-line pt-4"><div className="mb-4 flex items-center gap-2.5 px-1"><Image unoptimized src="/brand/robokorda.jpg" alt="RoboKorda" width={34} height={34} className="size-9 shrink-0 rounded-lg border border-line bg-white object-contain"/><span className="sidebar-detail text-[10px] leading-4 text-muted">School technology,<br/><strong className="font-semibold text-ink">managed by RoboKorda</strong></span></div><div className="sidebar-detail flex items-center justify-between gap-2 rounded-lg bg-panel px-3 py-2.5"><div className="min-w-0"><p className="truncate text-xs font-semibold text-ink" title={staff.email}>{staff.fullName||staff.email}</p><p className="mt-0.5 text-[10px] text-muted">{ROLE_LABEL[staff.role]}</p></div><form action={signOut}><button className="icon-button" aria-label="Sign out" title="Sign out"><LogOut size={14}/></button></form></div></div>
   </>;

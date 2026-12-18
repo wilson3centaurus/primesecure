@@ -49,6 +49,14 @@ internal class DeviceSetupApi(context:Context) {
     suspend fun factoryRegister(secret:String,proof:String,identity:JSONObject):JSONObject = post("/functions/v1/device-setup",
         JSONObject(identity.toString()).put("action","factory_register").put("skip_proof",proof).put("request_secret",secret),null)
 
+    suspend fun factoryAutopilot(secret:String,proof:String,identity:JSONObject):JSONObject = post("/functions/v1/device-setup",
+        JSONObject(identity.toString()).put("action","factory_autopilot").put("autopilot_proof",proof).put("request_secret",secret),null)
+
+    suspend fun factoryReport(secret:String,status:String,stage:String,error:String?=null,deviceId:String?=null):JSONObject = post("/functions/v1/device-setup",
+        JSONObject().put("action","factory_report").put("request_secret",secret).put("status",status).put("stage",stage)
+            .put("agent_version","${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            .apply { error?.let { put("error",it.take(480)) }; deviceId?.let { put("device_id",it) } },null)
+
     private fun assignBody(secret:String,session:String,mode:SetupMode)=JSONObject().put("action","assign")
         .put("session_id",session).put("setup_mode",mode.wire).put("request_secret",secret)
 

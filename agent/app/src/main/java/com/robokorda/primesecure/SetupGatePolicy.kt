@@ -164,16 +164,21 @@ internal object SetupGatePolicy {
             releaseToPrimeOs(activity)
             return
         }
-        Notifications.cancelSetupGate(activity)
-        applyManagedStudentBaseline(activity)
-        restorePrimeOsLauncher(activity)
-        reconcileAfterEnrollment(activity)
+        prepareCompletedDesktop(activity)
         activity.startActivity(
             Intent(activity, SchoolLauncherActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK,
             ),
         )
         activity.finishAndRemoveTask()
+    }
+
+    /** The finished-setup state completeSetup applies, without opening the desktop (Factory Autopilot powers off instead). */
+    fun prepareCompletedDesktop(activity: Activity) {
+        Notifications.cancelSetupGate(activity)
+        applyManagedStudentBaseline(activity)
+        restorePrimeOsLauncher(activity)
+        reconcileAfterEnrollment(activity)
     }
 
     fun completeOfflineTest(activity: Activity) {
