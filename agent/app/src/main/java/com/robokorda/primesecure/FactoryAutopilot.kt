@@ -1,6 +1,7 @@
 package com.robokorda.primesecure
 
 import android.Manifest
+import kotlinx.coroutines.launch
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -89,6 +90,10 @@ internal object FactoryAutopilot {
      * over to manual setup or the desktop.
      */
     @Volatile var inProgress = false
+
+    private val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    /** Fire-and-forget work that must outlive the autopilot screen (status reports to the dashboard). */
+    fun background(block: suspend () -> Unit) { backgroundScope.launch { block() } }
 
     /**
      * HOME (SchoolLauncherActivity) and the setup gate hand the screen back to the autopilot instead of showing their
@@ -205,7 +210,7 @@ internal object FactoryAutopilot {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         if (viaIntent.isSuccess) return true
-        DeviceLog.event(activity, "warning", "factory", "shutdown_intent_refused", viaIntent.exceptionOrNull())
+        DeviceLog.event(activity, "warning", "setup", "factory_shutdown_intent_refused", viaIntent.exceptionOrNull())
         return powerOffDirect(activity)
     }
 
@@ -216,5 +221,5 @@ internal object FactoryAutopilot {
         service.javaClass.getMethod("shutdown", Boolean::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType)
             .invoke(service, false, "factory_autopilot", false)
         true
-    }.onFailure { DeviceLog.event(context, "warning", "factory", "shutdown_direct_refused", it) }.getOrDefault(false)
+    }.onFailure { DeviceLog.event(context, "warning", "setup", "factory_shutdown_direct_refused", it) }.getOrDefault(false)
 }

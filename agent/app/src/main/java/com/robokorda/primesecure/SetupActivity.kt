@@ -33,6 +33,9 @@ class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (FactoryAutopilot.shouldOwnScreen(this)) {
+            startActivity(Intent(this, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); return
+        }
         if (!AgentStore(this).isEnrolled) { startActivity(Intent(this, SetupGateActivity::class.java)); finish(); return }
         if (!InitialSetup(this).pending) { startActivity(Intent(this, HubActivity::class.java)); finish(); return }
         EnrollmentStartup.apply(this); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); render()
