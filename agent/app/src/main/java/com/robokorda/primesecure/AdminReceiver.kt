@@ -44,6 +44,12 @@ class AdminReceiver : DeviceAdminReceiver() {
             "Device passwords live in PrimeSecure > About Device, so your school can always help you back in. Open PrimeSecure to set yours.")
     }
 
+    /** Wrong screen-lock password: after a few tries, PrimeSecure offers the offline unlock screen over the lock screen. */
+    override fun onPasswordFailed(context: Context, intent: Intent, user: android.os.UserHandle) {
+        super.onPasswordFailed(context, intent, user)
+        runCatching { OfflineUnlock.onWrongPassword(context) }
+    }
+
     override fun onLockTaskModeEntering(context: Context, intent: Intent, pkg: String) {
         super.onLockTaskModeEntering(context, intent, pkg)
         SetupGatePolicy.record(context, "lock_task_entering:$pkg")

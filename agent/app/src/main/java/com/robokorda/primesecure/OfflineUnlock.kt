@@ -70,6 +70,24 @@ internal object OfflineUnlock {
 
     fun used(context: Context) { prefs(context).edit().clear().commit() }
 
+    const val WRONG_TRIES_BEFORE_OFFER = 3
+
+    /**
+     * Called by AdminReceiver for each wrong screen-lock password. From the third one, the unlock screen
+     * opens over the lock screen by itself (Device Owner may start it from the background). This works
+     * even where the lock screen insists on the password before a notification tap opens anything.
+     */
+    fun onWrongPassword(context: Context) {
+        if (!AdminReceiver.isDeviceOwner(context) || runCatching { DeviceOwnershipStore.isPrivate(context) }.getOrDefault(false)) return
+        val tries = runCatching { AdminReceiver.dpm(context).currentFailedPasswordAttempts }.getOrDefault(0)
+        val p = prefs(context); val now = System.currentTimeMillis()
+        if (tries < WRONG_TRIES_BEFORE_OFFER || now - p.getLong("offered_at", 0) < 15_000) return
+        p.edit().putLong("offered_at", now).commit()
+        DeviceLog.record(context, "info", "recovery", "offline_unlock_offered")
+        context.startActivity(Intent(context, OfflineUnlockActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    }
+
     /** A quiet lock-screen notification that opens the unlock screen. */
     fun postNotice(context: Context) {
         if (!AdminReceiver.isDeviceOwner(context) || DeviceOwnershipStore.isPrivate(context)) return
@@ -82,7 +100,7 @@ internal object OfflineUnlock {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         manager.notify(NOTICE_ID, Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.robokorda).setContentTitle("Forgot your password?")
-            .setContentText("Tap to get an unlock code from your school, even without internet.")
+            .setContentText("Tap here, or type a wrong password 3 times, to get an unlock code from your school. No internet needed.")
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setContentIntent(open).build())
     }
 }

@@ -68,3 +68,26 @@ export async function saveAppRules(_prev:FormState,form:FormData):Promise<FormSt
  const db=await createClient();const {error}=await db.from('hub_settings').upsert({scope:school.id,school_id:school.id,approved_apps_only:form.get('approved_apps_only')==='on',blocked_packages:requested});
  if(error)return {error:error.message};revalidatePath('/apps');return {ok:'Saved. A sync request is queued. Check School sync on each device for confirmation.'};
 }
+
+// ---- Wi-Fi the PrimeBooks find on their own (agent 0.9.64+) ----
+export async function saveWifiSettings(_prev:FormState,form:FormData):Promise<FormState> {
+ const staff=await requireStaff(),school=await getCurrentSchool();if(!school||!canManage(staff,school.id))return {error:'School administrator access required.'};
+ const db=await createClient();
+ const {error}=await db.from('hub_settings').upsert({scope:school.id,school_id:school.id,wifi_auto_open:form.get('wifi_auto_open')==='on',wifi_saved_networks:form.get('wifi_saved_networks')==='on'});
+ if(error)return {error:error.message};revalidatePath('/settings');return {ok:'Saved! Connected PrimeBooks pick this up within a minute; the rest catch up at their next check-in.'};
+}
+export async function saveWifiNetwork(_prev:FormState,form:FormData):Promise<FormState> {
+ const staff=await requireStaff(),school=await getCurrentSchool();if(!school||!canManage(staff,school.id))return {error:'School administrator access required.'};
+ const everyone=form.get('scope')==='everyone';if(everyone&&staff.role!=='super_admin')return {error:'Only RoboKorda can add networks for every PrimeBook.'};
+ const ssid=String(form.get('ssid')||'').trim(),password=String(form.get('password')||'');
+ if(!ssid||ssid.length>32)return {error:'Enter the Wi-Fi name exactly as it appears (up to 32 characters).'};
+ if(password&&(password.length<8||password.length>63))return {error:'Wi-Fi passwords are 8 to 63 characters. Leave it blank for an open network.'};
+ const db=await createClient();
+ const {error}=await db.schema('primesecure').rpc('staff_save_wifi_network',{p_school:everyone?null:school.id,p_ssid:ssid,p_password:password||null,p_hidden:form.get('hidden')==='on',p_note:String(form.get('note')||'').slice(0,120)});
+ if(error)return {error:error.message};revalidatePath('/settings');return {ok:`“${ssid}” saved. PrimeBooks will remember it and hop on whenever it’s in range.`};
+}
+export async function deleteWifiNetwork(_prev:FormState,form:FormData):Promise<FormState> {
+ await requireStaff();const id=String(form.get('id')||'');if(!/^[0-9a-f-]{36}$/i.test(id))return {error:'Choose a network.'};
+ const db=await createClient();const {error}=await db.schema('primesecure').rpc('staff_delete_wifi_network',{p_id:id});
+ if(error)return {error:error.message};revalidatePath('/settings');return {ok:'Removed. PrimeBooks forget it at their next check-in.'};
+}

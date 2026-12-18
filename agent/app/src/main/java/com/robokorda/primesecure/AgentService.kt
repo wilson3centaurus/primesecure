@@ -93,6 +93,7 @@ class AgentService : Service() {
                         .onFailure { DeviceLog.event(this@AgentService,"warning","policy","visibility_gate_reapply_failed",it) }
                 }
                 keepWifi()
+                runCatching { WifiAutoJoin.tick(this@AgentService,scope) }
                 scheduleSafely("usage_sample") { UsageReporter.sample(this@AgentService) }
                 delay(30_000L); tick++
                 // DevicePolicyManager state is local and survives loss of Wi-Fi.
