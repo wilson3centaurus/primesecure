@@ -1,6 +1,7 @@
 package com.robokorda.primesecure
 
 import android.Manifest
+import kotlinx.coroutines.launch
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -82,6 +83,24 @@ internal object FactoryAutopilot {
 
     /** Enrolled by autopilot but not finished (for example the agent restarted to update itself). */
     fun resumeNeeded(context: Context): Boolean = configured && phase(context) == PHASE_RUNNING && AgentStore(context).isEnrolled
+
+    /**
+     * True while the autopilot screen is working in this process: before the phase is saved (waiting for Device
+     * Owner, Wi-Fi, registration), on the red failure screen, and during the final countdown. Cleared when it hands
+     * over to manual setup or the desktop.
+     */
+    @Volatile var inProgress = false
+
+    private val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    /** Fire-and-forget work that must outlive the autopilot screen (status reports to the dashboard). */
+    fun background(block: suspend () -> Unit) { backgroundScope.launch { block() } }
+
+    /**
+     * HOME (SchoolLauncherActivity) and the setup gate hand the screen back to the autopilot instead of showing their
+     * own pages. On first boot the owner bootstrap relaunches HOME right after it grants Device Owner, which used to
+     * cover the autopilot with "Welcome to PrimeOS".
+     */
+    fun shouldOwnScreen(context: Context): Boolean = configured && (inProgress || eligible(context) || resumeNeeded(context))
 
     fun proof(secret: String): String = SetupSkipKey.proof(BuildConfig.FACTORY_AUTOPILOT_KEY, secret)
 
@@ -191,7 +210,7 @@ internal object FactoryAutopilot {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         if (viaIntent.isSuccess) return true
-        DeviceLog.event(activity, "warning", "factory", "shutdown_intent_refused", viaIntent.exceptionOrNull())
+        DeviceLog.event(activity, "warning", "setup", "factory_shutdown_intent_refused", viaIntent.exceptionOrNull())
         return powerOffDirect(activity)
     }
 
@@ -202,5 +221,5 @@ internal object FactoryAutopilot {
         service.javaClass.getMethod("shutdown", Boolean::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType)
             .invoke(service, false, "factory_autopilot", false)
         true
-    }.onFailure { DeviceLog.event(context, "warning", "factory", "shutdown_direct_refused", it) }.getOrDefault(false)
+    }.onFailure { DeviceLog.event(context, "warning", "setup", "factory_shutdown_direct_refused", it) }.getOrDefault(false)
 }

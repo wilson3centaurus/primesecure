@@ -1,8 +1,10 @@
 package com.robokorda.primesecure
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -32,20 +34,73 @@ class FactoryAutopilotActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         start()
     }
-    override fun onResume() { super.onResume(); if (!SetupGatePolicy.setupComplete(this)) SetupGatePolicy.enter(this) }
+    override fun onResume() {
+        super.onResume()
+        if (!SetupGatePolicy.setupComplete(this)) SetupGatePolicy.enter(this) else holdScreen()
+    }
+
+    // ---- Keeping the screen ----
+    // Field report (V29/V29b, every unit): something covered or removed this screen after enrolment, the countdown
+    // stopped, and PrimeSecure had to be reopened by hand. Hold lock task ourselves after enrolment (enter() stops
+    // once setup counts as complete), and if anything still covers or destroys us mid-run, come straight back.
+    private var exiting = false
+    private val watchdog = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun holdScreen() {
+        if (!FactoryAutopilot.inProgress || exiting || !AdminReceiver.isDeviceOwner(this)) return
+        runCatching {
+            val dpm = AdminReceiver.dpm(this); val admin = AdminReceiver.component(this)
+            if (!dpm.getLockTaskPackages(admin).contains(packageName)) dpm.setLockTaskPackages(admin, arrayOf(packageName))
+            if (android.os.Build.VERSION.SDK_INT >= 28) dpm.setLockTaskFeatures(admin, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS)
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            if (am.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) startLockTask()
+        }.onFailure { DeviceLog.event(this, "warning", "setup", "factory_autopilot_lock_task_refused", it) }
+    }
+
+    private fun covered(how: String) {
+        val where = steps.getOrNull(current) ?: "?"
+        DeviceLog.event(this, "warning", "setup", "factory_autopilot_$how")
+        val ctx = applicationContext
+        val secret = FactoryAutopilot.requestSecret(ctx) ?: return
+        FactoryAutopilot.background { runCatching { DeviceSetupApi(ctx).factoryReport(secret, lastStatus, "$how during: $where".take(60), null, FactoryAutopilot.deviceId(ctx)) } }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!FactoryAutopilot.inProgress || exiting || isChangingConfigurations) return
+        covered("covered")
+        watchdog.postDelayed({
+            if (FactoryAutopilot.inProgress && !exiting && !isDestroyed)
+                startActivity(Intent(this, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }, 1_500)
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !SetupGatePolicy.setupComplete(this)) SetupGatePolicy.configureLikeRequiredNotice(this)
     }
-    override fun onDestroy() { stopAlarm?.invoke(); scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        stopAlarm?.invoke(); scope.cancel(); watchdog.removeCallbacksAndMessages(null)
+        if (FactoryAutopilot.inProgress && !exiting && !isChangingConfigurations) {
+            // Removed from the screen mid-run (for example lock task cleared): start again; an enrolled run resumes.
+            covered("removed")
+            val app = applicationContext
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (FactoryAutopilot.inProgress) app.startActivity(Intent(app, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }, 1_000)
+        }
+        super.onDestroy()
+    }
     @Deprecated("Autopilot is stopped from its own buttons") override fun onBackPressed() = Unit
 
     private fun start() {
         stopAlarm?.invoke(); stopAlarm = null
         job?.cancel()
+        exiting = false
+        FactoryAutopilot.inProgress = true
         job = scope.launch {
             try {
                 if (!FactoryAutopilot.resumeNeeded(this@FactoryAutopilotActivity)) {
+                    awaitDeviceOwner()
                     if (!joinWifi()) { fallBack("factory Wi-Fi not found"); return@launch }
                     val result = register() ?: return@launch
                     enroll(result)
@@ -56,10 +111,27 @@ class FactoryAutopilotActivity : Activity() {
             } catch (e: CancellationException) { throw e }
             catch (e: AutopilotFailure) { fail(e.message ?: "Setup failed.") }
             catch (e: Exception) {
-                DeviceLog.event(this@FactoryAutopilotActivity, "error", "factory", "autopilot_failed", e)
+                DeviceLog.event(this@FactoryAutopilotActivity, "error", "setup", "factory_autopilot_failed", e)
                 fail(Connectivity.message(e))
             }
         }
+    }
+
+    // 0. On the first boot after flashing, the owner bootstrap makes PrimeSecure Device Owner a little after this
+    // screen opens. Without it Android hides Wi-Fi scan results (no location grant) and enrolment cannot finish,
+    // so wait for it instead of scanning blind and falling back to manual setup.
+    private suspend fun awaitDeviceOwner() {
+        val ctx = applicationContext
+        if (AdminReceiver.isDeviceOwner(ctx)) return
+        step(0, "Preparing this PrimeBook…")
+        val started = SystemClock.elapsedRealtime()
+        while (!AdminReceiver.isDeviceOwner(ctx)) {
+            if (SystemClock.elapsedRealtime() - started > 3 * 60_000)
+                throw AutopilotFailure("PrimeSecure did not take control of this PrimeBook (not Device Owner). Re-flash it, then try again.")
+            detail("Waiting for PrimeSecure to take control of this PrimeBook…")
+            delay(1_000)
+        }
+        DeviceLog.event(this, "info", "setup", "factory_autopilot_owner_ready_after_ms:${SystemClock.elapsedRealtime() - started}")
     }
 
     // 1. Wi-Fi. Not at the factory (network absent) = manual setup, silently.
@@ -69,13 +141,13 @@ class FactoryAutopilotActivity : Activity() {
         withContext(Dispatchers.IO) { FactoryAutopilot.prepareWifi(ctx) }
         if (FactoryAutopilot.online(ctx)) return true
         val joined = withContext(Dispatchers.IO) { FactoryAutopilot.joinFactoryWifi(ctx) }
-        val started = System.currentTimeMillis()
+        val started = SystemClock.elapsedRealtime()
         var seen = false
-        while (System.currentTimeMillis() - started < 90_000) {
+        while (SystemClock.elapsedRealtime() - started < 90_000) {
             if (FactoryAutopilot.online(ctx)) return true
             val visible = withContext(Dispatchers.IO) { FactoryAutopilot.visibleNetworks(ctx) }
             if (FactoryAutopilot.ssid in visible) seen = true
-            if (!seen && System.currentTimeMillis() - started > 30_000 && FactoryAutopilotRules.factoryNetworkAbsent(visible, FactoryAutopilot.ssid)) return false
+            if (!seen && SystemClock.elapsedRealtime() - started > 30_000 && FactoryAutopilotRules.factoryNetworkAbsent(visible, FactoryAutopilot.ssid)) return false
             detail(if (seen) "Connecting to ${FactoryAutopilot.ssid}…" else "Looking for ${FactoryAutopilot.ssid}…")
             delay(3_000)
         }
@@ -130,13 +202,13 @@ class FactoryAutopilotActivity : Activity() {
         step(3, "Applying school policy…")
         val ctx = applicationContext
         EnrollmentStartup.apply(this); CheckInWorker.runNow(ctx); HubSync.schedule(ctx)
-        val started = System.currentTimeMillis(); var nudged = started
+        val started = SystemClock.elapsedRealtime(); var nudged = started
         while (true) {
             val initial = InitialSetup(ctx)
             if (SetupRequirements.readyForDesktop(AdminReceiver.isDeviceOwner(ctx), AgentStore(ctx).isEnrolled, initial.policyReady, initial.catalogReady)) break
-            if (System.currentTimeMillis() - started > 10 * 60_000)
+            if (SystemClock.elapsedRealtime() - started > 10 * 60_000)
                 throw AutopilotFailure("School policy was not applied within 10 minutes.${initial.policyError?.let { "\n$it" } ?: ""}")
-            if (System.currentTimeMillis() - nudged > 60_000) { CheckInWorker.runNow(ctx); nudged = System.currentTimeMillis() }
+            if (SystemClock.elapsedRealtime() - nudged > 60_000) { CheckInWorker.runNow(ctx); nudged = SystemClock.elapsedRealtime() }
             detail(initial.policyError ?: if (FactoryAutopilot.online(ctx)) "Waiting for the server…" else "Waiting for internet…")
             delay(2_000)
         }
@@ -149,16 +221,17 @@ class FactoryAutopilotActivity : Activity() {
         step(4, "Checking PrimeSecure is up to date…")
         val ctx = applicationContext
         val required = FactoryAutopilot.minAgentCode(ctx)
-        val mark = System.currentTimeMillis(); var nudged = mark
+        val mark = SystemClock.elapsedRealtime(); var nudged = mark
+        val wallMark = System.currentTimeMillis() // lastCheckInAt is wall-clock time
         while (!FactoryAutopilotRules.agentCurrent(FactoryAutopilot.installedAgentCode(ctx), required)) {
-            if (System.currentTimeMillis() - mark > 10 * 60_000)
+            if (SystemClock.elapsedRealtime() - mark > 10 * 60_000)
                 throw AutopilotFailure("PrimeSecure did not update to version $required within 10 minutes. ${AgentStore(ctx).updateError.orEmpty()}")
-            if (System.currentTimeMillis() - nudged > 60_000) { CheckInWorker.runNow(ctx); nudged = System.currentTimeMillis() }
+            if (SystemClock.elapsedRealtime() - nudged > 60_000) { CheckInWorker.runNow(ctx); nudged = SystemClock.elapsedRealtime() }
             detail("Updating PrimeSecure to version $required…")
             delay(3_000)
         }
         // One check-in after setup so the dashboard shows this PrimeBook online (soft: at most 2 minutes).
-        while (AgentStore(ctx).lastCheckInAt < mark && System.currentTimeMillis() - mark < 120_000) {
+        while (AgentStore(ctx).lastCheckInAt < wallMark && SystemClock.elapsedRealtime() - mark < 120_000) {
             detail("Reporting to the dashboard…"); delay(3_000)
         }
     }
@@ -169,32 +242,43 @@ class FactoryAutopilotActivity : Activity() {
         val ctx = applicationContext
         val powerOff = FactoryAutopilot.powerOffAfterSetup(ctx)
         report("done", if (powerOff) "powering_off" else "desktop")
-        FactoryAutopilot.finished(ctx)
-        SetupGatePolicy.prepareCompletedDesktop(this)
         withContext(Dispatchers.IO) { FactoryAutopilot.chime(ctx) }
-        if (!powerOff) { SetupGatePolicy.completeSetup(this); return }
+        if (!powerOff) {
+            exiting = true; FactoryAutopilot.finished(ctx); FactoryAutopilot.inProgress = false
+            SetupGatePolicy.completeSetup(this); return
+        }
+        // Do NOT open up the desktop before switching off: unhiding the PrimeOS launcher/apps and leaving lock task
+        // here let the launcher and app installs take the screen, and the countdown carried on hidden (it needed
+        // PrimeSecure to be opened by hand). The next boot applies the finished desktop (SchoolLauncherActivity).
         for (seconds in 10 downTo 1) { showDone("Powering off in $seconds s"); delay(1_000) }
+        FactoryAutopilot.finished(ctx)
+        exiting = true // the shutdown screen replaces this one; the watchdog must not fight it
         if (FactoryAutopilot.powerOff(this)) delay(15_000)
         if (!FactoryAutopilot.powerOffDirect(ctx)) {
+            FactoryAutopilot.inProgress = false
+            SetupGatePolicy.prepareCompletedDesktop(this)
             showDone("Setup complete. Hold the power button to switch off.")
             runCatching { AdminReceiver.dpm(ctx).lockNow() }
         }
     }
 
+    private var lastStatus = "enrolling"
     private suspend fun report(status: String, stage: String, error: String? = null) {
+        lastStatus = status
         val secret = FactoryAutopilot.requestSecret(this) ?: setup.requestSecret
         runCatching { api.factoryReport(secret, status, stage, error, FactoryAutopilot.deviceId(this)) }
     }
 
     private fun fallBack(reason: String) {
-        DeviceLog.event(this, "info", "factory", "autopilot_manual:$reason")
+        DeviceLog.event(this, "info", "setup", "factory_autopilot_manual:$reason")
+        exiting = true; FactoryAutopilot.inProgress = false
         FactoryAutopilot.decline(this)
         FactoryAutopilot.forgetFactoryWifi(this)
         finish()
     }
 
     private suspend fun fail(message: String) {
-        DeviceLog.event(this, "error", "factory", "autopilot_stopped:${steps[current]}")
+        DeviceLog.event(this, "error", "setup", "factory_autopilot_stopped:${steps[current]}")
         report("failed", steps[current].take(60), message)
         stopAlarm = FactoryAutopilot.alarm(applicationContext)
         val enrolled = AgentStore(this).isEnrolled
@@ -217,6 +301,7 @@ class FactoryAutopilotActivity : Activity() {
                 LinearLayout.LayoutParams(dp(560), dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             addView(FirstBootUi.button(this@FactoryAutopilotActivity, if (enrolled) "Open the desktop" else "Set up manually", true) {
                 stopAlarm?.invoke(); stopAlarm = null
+                exiting = true; FactoryAutopilot.inProgress = false
                 if (AgentStore(this@FactoryAutopilotActivity).isEnrolled) {
                     FactoryAutopilot.finished(this@FactoryAutopilotActivity); SetupGatePolicy.completeSetup(this@FactoryAutopilotActivity)
                 } else { FactoryAutopilot.decline(this@FactoryAutopilotActivity); finish() }

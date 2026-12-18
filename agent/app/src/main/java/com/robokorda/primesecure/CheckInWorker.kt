@@ -249,7 +249,9 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             initial.policyResult(applier.lastProblems)
             runNow(context)
             HubSync.schedule(context)
-            context.startActivity(InitialSetup(context).destination().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            // Factory Autopilot shows its own progress; the manual preparation screen would cover it.
+            if (!FactoryAutopilot.inProgress)
+                context.startActivity(InitialSetup(context).destination().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return JSONObject()
                 .put("device_id", store.deviceId)
                 .put("policy_source", "embedded")

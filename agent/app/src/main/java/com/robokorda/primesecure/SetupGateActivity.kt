@@ -17,6 +17,7 @@ class SetupGateActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         hidePrimeOsWindowHeader()
         super.onCreate(state)
+        if (handToAutopilot()) return
         if (SetupGatePolicy.setupComplete(this)) { SetupGatePolicy.completeSetup(this); return }
         render()
         SetupGatePolicy.enter(this)
@@ -27,16 +28,27 @@ class SetupGateActivity : Activity() {
         super.onNewIntent(value)
         hidePrimeOsWindowHeader()
         intent = value
+        if (handToAutopilot()) return
         if (SetupGatePolicy.setupComplete(this)) SetupGatePolicy.completeSetup(this) else SetupGatePolicy.enter(this)
+    }
+
+    /**
+     * V29 factory batches: while Factory Autopilot is (or should be) working, it owns the screen. This runs before the
+     * "setup complete -> open desktop" branch: opening the desktop mid-autopilot hid its countdown.
+     */
+    private fun handToAutopilot(): Boolean {
+        if (!FactoryAutopilot.shouldOwnScreen(this)) return false
+        startActivity(Intent(this, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
     }
 
     override fun onResume() {
         hidePrimeOsWindowHeader()
         super.onResume()
+        // V29 factory batches: hands-free setup on the factory Wi-Fi. Falls back to this screen silently.
+        if (handToAutopilot()) return
         if (SetupGatePolicy.setupComplete(this)) { SetupGatePolicy.completeSetup(this); return }
         SetupGatePolicy.enter(this)
-        // V29 factory batches: hands-free setup on the factory Wi-Fi. Falls back to this screen silently.
-        if (FactoryAutopilot.eligible(this)) startActivity(Intent(this, FactoryAutopilotActivity::class.java))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

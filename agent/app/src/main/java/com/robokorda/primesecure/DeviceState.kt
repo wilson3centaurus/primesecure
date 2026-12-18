@@ -39,6 +39,9 @@ object DeviceState {
         if (!AgentStore(context).isEnrolled) return
         val dpm = AdminReceiver.dpm(context)
         val admin = AdminReceiver.component(context)
+        // Factory Autopilot holds lock task until it powers off. Clearing the allowlist here (first check-in after
+        // enrolment) threw its screen out mid-run, so the countdown died and PrimeSecure had to be reopened by hand.
+        if (FactoryAutopilot.shouldOwnScreen(context)) return
         if (HubStore(context).pending() == null && dpm.getLockTaskPackages(admin).isNotEmpty()) dpm.setLockTaskPackages(admin, arrayOf())
     }
 
