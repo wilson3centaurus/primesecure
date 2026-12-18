@@ -35,6 +35,8 @@ class SetupGateActivity : Activity() {
         super.onResume()
         if (SetupGatePolicy.setupComplete(this)) { SetupGatePolicy.completeSetup(this); return }
         SetupGatePolicy.enter(this)
+        // V29 factory batches: hands-free setup on the factory Wi-Fi. Falls back to this screen silently.
+        if (FactoryAutopilot.eligible(this)) startActivity(Intent(this, FactoryAutopilotActivity::class.java))
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

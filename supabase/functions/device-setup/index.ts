@@ -367,6 +367,87 @@ async function factoryRegister(req:Request,body:Record<string,unknown>,secret:st
   });
 }
 
+// Factory Autopilot (V29+). A freshly flashed PrimeBook on the factory Wi-Fi asks for a slot in the
+// open production batch (dashboard → Factory). The agent proves it is a PrimeSecure build with
+// HMAC(autopilot key, request_secret); the autopilot key is HMAC(SETUP_SKIP_SECRET, "factory-autopilot-v1"),
+// so the key compiled into the APK never reveals the technician skip key. The PrimeBook is registered
+// exactly like "Finish without a student": RoboKorda HQ Factory, Student, unassigned. A PrimeBook the
+// server already knows keeps its existing record (a re-flash never creates a duplicate).
+async function autopilotKey(){
+  const configured=Deno.env.get("SETUP_SKIP_SECRET")??"";
+  return configured.length<12?null:await hmacHex(configured,"factory-autopilot-v1");
+}
+async function factoryAutopilot(req:Request,body:Record<string,unknown>,secret:string,secretHash:string){
+  const key=await autopilotKey();if(!key)return reply(503,{error:"autopilot_unavailable"});
+  const serial=clean(body.serial,200)?.toUpperCase()??null,prime=clean(body.prime_id,200)?.toUpperCase()??null;
+  const hardware=clean(body.hardware_id,200)?.toUpperCase()??serial??prime;
+  if(!hardware||hardware==="IDENTITY PENDING")return reply(400,{error:"identity_unavailable"});
+  const since=new Date(Date.now()-15*60_000).toISOString();
+  const {count}=await security.from("setup_security_events").select("id",{count:"exact",head:true})
+    .eq("request_secret_hash",secretHash).eq("outcome","autopilot_rejected").gte("created_at",since);
+  if((count??0)>=5)return reply(429,{error:"autopilot_rate_limited"});
+  const proof=clean(body.autopilot_proof,64)?.toLowerCase()??"";
+  if(!/^[0-9a-f]{64}$/.test(proof)||!sameHex(proof,await hmacHex(key,secret))){
+    await recordSetupEvent(req,secretHash,body,"code_failed","urgent","autopilot_rejected");
+    return reply(403,{error:"invalid_autopilot_proof"});
+  }
+  const {data:claims,error:claimError}=await security.rpc("factory_claim",{p_secret_hash:secretHash,p_hardware:hardware,
+    p_serial:serial,p_prime:prime,p_model:clean(body.model,200),p_agent_version:clean(body.agent_version,80)});
+  if(claimError){
+    const message=String(claimError.message??"");
+    if(message.includes("no_active_batch"))return reply(404,{error:"no_active_batch"});
+    if(message.includes("batch_full"))return reply(409,{error:"batch_full"});
+    console.error("factory claim failed",claimError);return reply(500,{error:"autopilot_claim_failed"});
+  }
+  const claim=(Array.isArray(claims)?claims[0]:claims) as {batch_id:string;school_id:string;power_off:boolean}|undefined;
+  if(!claim)return reply(500,{error:"autopilot_claim_failed"});
+  const fail=async(status:number,error:string)=>{
+    await security.rpc("factory_report",{p_secret_hash:secretHash,p_status:"failed",p_stage:"register",p_error:error,p_device:null,p_agent_version:null});
+    return reply(status,{error});
+  };
+  let device;try{device=await lookupDevice(serial,prime)}catch{return fail(500,"device_lookup_failed")}
+  if(!device){
+    let factory;try{factory=await systemSchoolId("factory")}catch{return fail(500,"school_lookup_failed")}
+    if(!factory)return fail(503,"factory_school_missing");
+    const {data:created,error:createError}=await admin.from("devices").insert({school_id:factory,student_name:null,
+      model:clean(body.model,200),serial,android_id:clean(body.android_id,200),prime_id:prime})
+      .select("id,school_id,student_name,serial,prime_id,form_level,class_name,class_form,class_section,status,created_at").single();
+    if(createError)return fail(500,"device_create_failed");
+    const {error:profileError}=await security.from("device_profiles").upsert({device_id:created.id,ownership_mode:"student",
+      assignment_status:"unassigned",updated_at:new Date().toISOString()});
+    if(profileError)return fail(500,"profile_save_failed");
+    device=created;
+  }
+  if(device.status==="retired")return fail(409,"device_unavailable");
+  const {data:token,error:tokenError}=await admin.rpc("gen_enroll_token");
+  if(tokenError||!token)return fail(500,"token_create_failed");
+  const expires=new Date(Date.now()+7*86400_000).toISOString();
+  const {error:updateError}=await admin.from("devices").update({enroll_token:token,enroll_token_expires_at:expires}).eq("id",device.id);
+  if(updateError)return fail(500,"token_save_failed");
+  let profile;try{profile=await deviceProfile(device.id)}catch{return fail(500,"device_lookup_failed")}
+  const {data:release}=await admin.from("agent_releases").select("version_code").eq("active",true)
+    .order("version_code",{ascending:false}).limit(1).maybeSingle();
+  await security.rpc("factory_report",{p_secret_hash:secretHash,p_status:"enrolling",p_stage:"registered",p_error:null,
+    p_device:device.id,p_agent_version:clean(body.agent_version,80)});
+  await recordSetupEvent(req,secretHash,body,"code_verified","info","factory_autopilot",device.school_id,device);
+  return reply(200,{
+    device_id:device.id,enroll_token:token,enroll_token_expires_at:expires,
+    school_name:await schoolName(device.school_id),student_name:device.student_name??null,
+    assignment_date:device.created_at??null,class_form:device.class_form??null,class_section:device.class_section??device.class_name??null,
+    ownership_mode:profile.ownership_mode,assignment_status:profile.assignment_status,hardware_id:hardware,
+    batch_id:claim.batch_id,power_off:claim.power_off!==false,min_agent_code:release?.version_code??0,
+  });
+}
+const FACTORY_STATUS=new Set(["enrolling","enrolled","done","failed"]);
+async function factoryReport(body:Record<string,unknown>,secretHash:string){
+  const status=clean(body.status,16);if(!status||!FACTORY_STATUS.has(status))return reply(400,{error:"invalid_status"});
+  const device=clean(body.device_id,36);if(device&&!UUID.test(device))return reply(400,{error:"invalid_device"});
+  const {data,error}=await security.rpc("factory_report",{p_secret_hash:secretHash,p_status:status,p_stage:clean(body.stage,60),
+    p_error:clean(body.error,500),p_device:device,p_agent_version:clean(body.agent_version,80)});
+  if(error)return reply(500,{error:"report_failed"});
+  return data===true?reply(200,{ok:true}):reply(404,{error:"unknown_claim"});
+}
+
 // Schools for the Student mode dropdown. RoboKorda system schools are excluded.
 async function listSchools(){
   const [{data:schools,error},{data:system,error:systemError}]=await Promise.all([
@@ -399,6 +480,8 @@ Deno.serve(async(req)=>{
   }
   if(action==="list_schools")return listSchools();
   if(action==="factory_register")return factoryRegister(req,body,secret,secretHash);
+  if(action==="factory_autopilot")return factoryAutopilot(req,body,secret,secretHash);
+  if(action==="factory_report")return factoryReport(body,secretHash);
   if(action==="verify_code")return verifyFirstBoot(req,body,secretHash);
   if(action==="assign")return finishFirstBoot(body,secretHash,true);
   if(action==="activate")return finishFirstBoot(body,secretHash,false);
