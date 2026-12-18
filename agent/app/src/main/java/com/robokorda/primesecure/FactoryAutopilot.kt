@@ -83,6 +83,20 @@ internal object FactoryAutopilot {
     /** Enrolled by autopilot but not finished (for example the agent restarted to update itself). */
     fun resumeNeeded(context: Context): Boolean = configured && phase(context) == PHASE_RUNNING && AgentStore(context).isEnrolled
 
+    /**
+     * True while the autopilot screen is working in this process: before the phase is saved (waiting for Device
+     * Owner, Wi-Fi, registration), on the red failure screen, and during the final countdown. Cleared when it hands
+     * over to manual setup or the desktop.
+     */
+    @Volatile var inProgress = false
+
+    /**
+     * HOME (SchoolLauncherActivity) and the setup gate hand the screen back to the autopilot instead of showing their
+     * own pages. On first boot the owner bootstrap relaunches HOME right after it grants Device Owner, which used to
+     * cover the autopilot with "Welcome to PrimeOS".
+     */
+    fun shouldOwnScreen(context: Context): Boolean = configured && (inProgress || eligible(context) || resumeNeeded(context))
+
     fun proof(secret: String): String = SetupSkipKey.proof(BuildConfig.FACTORY_AUTOPILOT_KEY, secret)
 
     // ---- Wi-Fi ----

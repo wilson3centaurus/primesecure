@@ -72,14 +72,16 @@ class SchoolLauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // Factory Autopilot enrolled this PrimeBook but was interrupted (agent self-update restart): resume it.
-        if (FactoryAutopilot.resumeNeeded(this)) {
+        // This also repairs HOME after a process restart or an OEM launcher
+        // temporarily wins resolution while setup is incomplete. The first-boot owner
+        // bootstrap relaunches this activity to make PrimeSecure the HOME, so run it first.
+        SchoolSetupHome.reconcile(this)
+        // Factory Autopilot owns the screen while it works: first boot (the owner bootstrap relaunches HOME right
+        // after granting Device Owner), an interrupted run (agent restart), or its final countdown.
+        if (FactoryAutopilot.shouldOwnScreen(this)) {
             startActivity(Intent(this, FactoryAutopilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        // This also repairs HOME after a process restart or an OEM launcher
-        // temporarily wins resolution while setup is incomplete.
-        SchoolSetupHome.reconcile(this)
         if (!SetupGatePolicy.setupComplete(this)) {
             showMandatorySetup("home_resumed")
             return

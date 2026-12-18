@@ -43,9 +43,11 @@ class FactoryAutopilotActivity : Activity() {
     private fun start() {
         stopAlarm?.invoke(); stopAlarm = null
         job?.cancel()
+        FactoryAutopilot.inProgress = true
         job = scope.launch {
             try {
                 if (!FactoryAutopilot.resumeNeeded(this@FactoryAutopilotActivity)) {
+                    awaitDeviceOwner()
                     if (!joinWifi()) { fallBack("factory Wi-Fi not found"); return@launch }
                     val result = register() ?: return@launch
                     enroll(result)
@@ -60,6 +62,23 @@ class FactoryAutopilotActivity : Activity() {
                 fail(Connectivity.message(e))
             }
         }
+    }
+
+    // 0. On the first boot after flashing, the owner bootstrap makes PrimeSecure Device Owner a little after this
+    // screen opens. Without it Android hides Wi-Fi scan results (no location grant) and enrolment cannot finish,
+    // so wait for it instead of scanning blind and falling back to manual setup.
+    private suspend fun awaitDeviceOwner() {
+        val ctx = applicationContext
+        if (AdminReceiver.isDeviceOwner(ctx)) return
+        step(0, "Preparing this PrimeBook…")
+        val started = System.currentTimeMillis()
+        while (!AdminReceiver.isDeviceOwner(ctx)) {
+            if (System.currentTimeMillis() - started > 3 * 60_000)
+                throw AutopilotFailure("PrimeSecure did not take control of this PrimeBook (not Device Owner). Re-flash it, then try again.")
+            detail("Waiting for PrimeSecure to take control of this PrimeBook…")
+            delay(1_000)
+        }
+        DeviceLog.event(this, "info", "factory", "autopilot_owner_ready_after_ms:${System.currentTimeMillis() - started}")
     }
 
     // 1. Wi-Fi. Not at the factory (network absent) = manual setup, silently.
@@ -169,13 +188,20 @@ class FactoryAutopilotActivity : Activity() {
         val ctx = applicationContext
         val powerOff = FactoryAutopilot.powerOffAfterSetup(ctx)
         report("done", if (powerOff) "powering_off" else "desktop")
-        FactoryAutopilot.finished(ctx)
-        SetupGatePolicy.prepareCompletedDesktop(this)
         withContext(Dispatchers.IO) { FactoryAutopilot.chime(ctx) }
-        if (!powerOff) { SetupGatePolicy.completeSetup(this); return }
+        if (!powerOff) {
+            FactoryAutopilot.finished(ctx); FactoryAutopilot.inProgress = false
+            SetupGatePolicy.completeSetup(this); return
+        }
+        // Do NOT open up the desktop before switching off: unhiding the PrimeOS launcher/apps and leaving lock task
+        // here let the launcher and app installs take the screen, and the countdown carried on hidden (it needed
+        // PrimeSecure to be opened by hand). The next boot applies the finished desktop (SchoolLauncherActivity).
         for (seconds in 10 downTo 1) { showDone("Powering off in $seconds s"); delay(1_000) }
+        FactoryAutopilot.finished(ctx)
         if (FactoryAutopilot.powerOff(this)) delay(15_000)
         if (!FactoryAutopilot.powerOffDirect(ctx)) {
+            FactoryAutopilot.inProgress = false
+            SetupGatePolicy.prepareCompletedDesktop(this)
             showDone("Setup complete. Hold the power button to switch off.")
             runCatching { AdminReceiver.dpm(ctx).lockNow() }
         }
@@ -188,6 +214,7 @@ class FactoryAutopilotActivity : Activity() {
 
     private fun fallBack(reason: String) {
         DeviceLog.event(this, "info", "factory", "autopilot_manual:$reason")
+        FactoryAutopilot.inProgress = false
         FactoryAutopilot.decline(this)
         FactoryAutopilot.forgetFactoryWifi(this)
         finish()
@@ -217,6 +244,7 @@ class FactoryAutopilotActivity : Activity() {
                 LinearLayout.LayoutParams(dp(560), dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
             addView(FirstBootUi.button(this@FactoryAutopilotActivity, if (enrolled) "Open the desktop" else "Set up manually", true) {
                 stopAlarm?.invoke(); stopAlarm = null
+                FactoryAutopilot.inProgress = false
                 if (AgentStore(this@FactoryAutopilotActivity).isEnrolled) {
                     FactoryAutopilot.finished(this@FactoryAutopilotActivity); SetupGatePolicy.completeSetup(this@FactoryAutopilotActivity)
                 } else { FactoryAutopilot.decline(this@FactoryAutopilotActivity); finish() }
