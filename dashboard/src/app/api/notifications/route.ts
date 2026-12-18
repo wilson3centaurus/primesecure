@@ -9,6 +9,10 @@ export async function GET() {
   const db = await createClient();
   const { data, error } = await db.rpc('staff_notifications', { p_school_id: school.id });
   if (error) return NextResponse.json({ error: 'Notifications are temporarily unavailable.' }, { status: 503 });
+  if (staff.muteSetupAlerts) {
+    const base=(data&&typeof data==='object'?data:{total:0,items:[]}) as {total?:number;items?:unknown[];[key:string]:unknown};
+    return NextResponse.json({...base,setup:0,setupMuted:true}, { headers: { 'Cache-Control': 'private, no-store' } });
+  }
   let setupQuery=db.schema('primesecure').from('setup_security_events')
     .select('id,device_id,event_type,prime_id,hardware_id,outcome,created_at',{count:'exact'})
     .eq('status','open').or('severity.in.(warning,urgent),event_type.eq.support_requested');
@@ -23,6 +27,11 @@ export async function GET() {
 export async function POST(request: Request) {
   await requireStaff();
   const body = await request.json().catch(() => null);
+  if (body && body.kind === 'mute_setup' && typeof body.muted === 'boolean') {
+    const db = await createClient();
+    const { error } = await db.auth.updateUser({ data: { mute_setup_alerts: body.muted } });
+    return NextResponse.json(error ? { error: 'Could not save your preference.' } : { ok: true }, { status: error ? 400 : 200 });
+  }
   if (!body || !['support', 'reply'].includes(body.kind) || !Array.isArray(body.ids) || body.ids.length > 200 ||
       body.ids.some((id: unknown) => typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id))) {
     return NextResponse.json({ error: 'Invalid read request.' }, { status: 400 });

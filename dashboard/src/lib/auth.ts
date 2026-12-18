@@ -11,6 +11,8 @@ export type Staff = {
   role: AppRole;
   schoolId: string | null;
   fullName: string | null;
+  /** Personal preference: hide setup alerts from the bell and silence the Setup activity sound. */
+  muteSetupAlerts: boolean;
 };
 
 export const SCHOOL_COOKIE = "ps_school";
@@ -37,6 +39,7 @@ export const requireStaff = cache(async (): Promise<Staff> => {
     role: profile.role,
     schoolId: profile.school_id,
     fullName: profile.full_name,
+    muteSetupAlerts: user.user_metadata?.mute_setup_alerts === true,
   };
 });
 

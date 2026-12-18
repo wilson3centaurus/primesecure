@@ -159,9 +159,10 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 runCatching { WifiVoucher.refresh(context) }
                 runCatching { SupabaseApi(store).rpc("device_profile", schema = "primesecure") }
                     .onSuccess { profile ->
-                        if (DeviceOwnershipStore(context).observe(profile)) {
+                        if (DeviceOwnershipStore(context).observe(profile, context)) {
                             DeviceLog.event(context, "info", "setup", "device_assigned")
                         }
+                        runCatching { StudentReset.runIfNeeded(context) }
                     }
                 context.getSharedPreferences("agent-policy", Context.MODE_PRIVATE).edit().putString("policy", policy.toString()).putString("device",store.deviceId).commit()
                 val applier = PolicyApplier(context, store)
