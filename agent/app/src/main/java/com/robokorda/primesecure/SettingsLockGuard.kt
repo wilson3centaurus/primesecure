@@ -5,11 +5,9 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
-import android.view.Gravity
-import android.widget.LinearLayout
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,12 +17,13 @@ import kotlinx.coroutines.launch
 /**
  * Android 11 has no Device Owner restriction for the screen-lock settings, so a student could
  * set their own PIN (AdminReceiver.onPasswordChanged removed it again, but the option stayed).
- * On school PrimeBooks this watches for Settings' screen-lock screens and covers them with the
- * school notice, then returns to the desktop. Private PrimeBooks are never affected.
+ * On school PrimeBooks this watches for Settings' screen-lock screens, closes them and opens
+ * PrimeSecure at About Device > Device password instead. Private PrimeBooks are never affected.
  */
 internal object SettingsLockGuard {
-    const val SUPPORT_SHORT = "Device passwords are managed by your school. Contact RoboKorda Support if you need a password change."
-    const val SUPPORT_LONG = "This PrimeBook is managed by your school. Device passwords are managed by your school so authorised staff can reset them without erasing your work. Contact RoboKorda Support if you need a password change."
+    const val SUPPORT_SHORT = "Set or change your device password in PrimeSecure > About Device. We moved it there so your school can always help you back in."
+    const val SUPPORT_LONG = "This PrimeBook is looked after by your school. Your device password lives in PrimeSecure > About Device: set it or change it there any time. " +
+        "If you ever forget it, your school can reset it without erasing your work."
 
     private val settingsPackages = setOf("com.android.settings")
     // ChooseLockGeneric, ChooseLockPassword, ChooseLockPattern, SetupChooseLock*, ConfirmLockPassword,
@@ -77,29 +76,22 @@ internal object SettingsLockGuard {
     }
 }
 
-/** Shown over Settings' screen-lock screens on school PrimeBooks. OK returns to the desktop. */
+/**
+ * Started over Settings' screen-lock screens on school PrimeBooks. It does not lecture anyone: it
+ * sends Settings to the background and opens PrimeSecure right at About Device > Device password,
+ * where the student can set or change the password themselves.
+ */
 class ManagedPasswordNoticeActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val home = { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(32), dp(28), dp(32), dp(24))
-            background = FirstBootUi.rounded(this@ManagedPasswordNoticeActivity, Color.WHITE, 18, FirstBootUi.line)
-            addView(FirstBootUi.text(this@ManagedPasswordNoticeActivity, "Screen lock is managed by your school", 22f, FirstBootUi.navy, true).apply { gravity = Gravity.CENTER })
-            addView(FirstBootUi.space(this@ManagedPasswordNoticeActivity, 12))
-            addView(FirstBootUi.text(this@ManagedPasswordNoticeActivity,
-                "Device passwords are managed by your school so authorised staff can reset them without erasing your work. Contact RoboKorda Support if you need a password change.",
-                16f, FirstBootUi.muted).apply { gravity = Gravity.CENTER })
-            addView(FirstBootUi.space(this@ManagedPasswordNoticeActivity, 20))
-            addView(FirstBootUi.button(this@ManagedPasswordNoticeActivity, "OK") { home() }, LinearLayout.LayoutParams(dp(200), dp(52)))
+        // HOME first so Settings' lock screen leaves the foreground, then PrimeSecure on top.
+        runCatching { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching {
+            startActivity(Intent(this, HubActivity::class.java).putExtra(HubActivity.EXTRA_OPEN_PASSWORD, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
-        setContentView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER; setBackgroundColor(Color.parseColor("#CC0B1B33")); setPadding(dp(24), dp(24), dp(24), dp(24))
-            addView(card, LinearLayout.LayoutParams(dp(560), LinearLayout.LayoutParams.WRAP_CONTENT))
-        })
+        Toast.makeText(this, "Psst! Your device password lives in PrimeSecure now. We brought you right to it.", Toast.LENGTH_LONG).show()
+        finish()
+        overridePendingTransition(0, 0)
     }
-    @Deprecated("Return to the desktop rather than Settings")
-    override fun onBackPressed() { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

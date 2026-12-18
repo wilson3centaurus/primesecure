@@ -124,10 +124,8 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         SupabaseApi(store).deviceHub().put("_sync_revision", syncRevision)
                     )
                     HubStore(context).catalog = hub
-                    val local = HubStore(context).localWallpaper
-                    val allowWallpaperChoice = hub.optBoolean("allow_wallpaper_choice")
-                    val chosen = local?.let { id -> HubStore(context).items().find { it.optString("id") == id } }
-                    if (allowWallpaperChoice && chosen != null) {
+                    val chosen = WallpaperChoice.chosen(context)
+                    if (chosen != null) {
                         // A local choice is durable. Do not let the server's default
                         // wallpaper overwrite it after the preference task is synced.
                         hub.put("wallpaper", chosen)

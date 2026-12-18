@@ -249,8 +249,11 @@ class SchoolLauncherActivity : Activity() {
         ownership.welcomeShown()
         AlertDialog.Builder(this)
             .setTitle("Welcome, $name!")
-            .setMessage("You asked and we listened. This PrimeBook is now yours and set up for your school. Open PrimeSecure to find your books, apps and class work.")
-            .setPositiveButton("Let's go", null)
+            .setMessage("Here we are! This PrimeBook is now yours and set up for your school. " +
+                "Almost everything lives in PrimeSecure: the App Store, wallpapers, your device password, chat, school notes and help. " +
+                "Tap the PrimeSecure icon and have a look around.")
+            .setNegativeButton("Later", null)
+            .setPositiveButton("Open PrimeSecure") { _, _ -> startActivity(Intent(this, HubActivity::class.java)) }
             .show()
     }
 
@@ -294,6 +297,23 @@ class SchoolLauncherActivity : Activity() {
             LinearLayout.LayoutParams(dp(150), dp(64)).apply { leftMargin = dp(24) })
         root.addView(logos)
         root.addView(space(14))
+        // The parent already enrolled the student; only the unlocking check-in is outstanding.
+        ownership.guardianEnrolledNames?.let { (_, student) ->
+            if (store.isEnrolled) {
+                root.addView(text("Thank you! Unlocking $student's PrimeBook...", 28f, navy, true).apply { gravity = Gravity.CENTER })
+                root.addView(space(8))
+                root.addView(text("The enrolment went through (high fives all round). We are just waiting for our servers to say hello. " +
+                    "Keep Wi-Fi on; this usually takes less than a minute.", 16f, muted).apply { gravity = Gravity.CENTER })
+                root.addView(space(18))
+                root.addView(action("Show the thank-you page") { startActivity(Intent(this, GuardianEnrolActivity::class.java)) },
+                    LinearLayout.LayoutParams(dp(360), dp(60)))
+                root.addView(space(12))
+                root.addView(action("Check now") { CheckInWorker.runNow(this); render() }, LinearLayout.LayoutParams(dp(360), dp(60)))
+                setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+                handler.postDelayed(unassignedTick, 5_000)
+                return
+            }
+        }
         root.addView(text("Welcome! Let's enrol your student", 28f, navy, true).apply { gravity = Gravity.CENTER })
         root.addView(space(8))
         val skipError = ownership.skipError
