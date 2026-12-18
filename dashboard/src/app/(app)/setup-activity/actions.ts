@@ -15,3 +15,20 @@ export async function setSetupEventStatus(form:FormData) {
   await db.schema("primesecure").rpc("staff_setup_event_status",{p_event:id,p_status:status});
   revalidatePath("/setup-activity");
 }
+
+/** Acknowledges every open setup alert of the current school (plus unassigned ones for RoboKorda). */
+export async function acknowledgeAllSetupEvents() {
+  const [staff,school]=await Promise.all([requireStaff(),getCurrentSchool()]);
+  if(!school||!canManage(staff,school.id))return;
+  const db=await createClient();
+  await db.schema("primesecure").rpc("staff_setup_events_acknowledge_all",{p_school:school.id});
+  revalidatePath("/setup-activity");
+}
+
+/** Personal preference only: hides setup alerts from this admin's bell and silences the page sound. */
+export async function setSetupAlertMute(form:FormData) {
+  await requireStaff();
+  const db=await createClient();
+  await db.auth.updateUser({data:{mute_setup_alerts:form.get("muted")==="true"}});
+  revalidatePath("/setup-activity");
+}

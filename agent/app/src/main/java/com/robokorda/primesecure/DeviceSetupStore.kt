@@ -60,10 +60,13 @@ internal class DeviceOwnershipStore(context:Context) {
      * Applies primesecure.device_profile() from the server. Returns true when this PrimeBook
      * just went from unassigned to assigned, and queues the welcome message for that student.
      */
-    fun observe(profile:org.json.JSONObject):Boolean{
+    fun observe(profile:org.json.JSONObject,context:Context?=null):Boolean{
         val newMode=SetupMode.fromWire(profile.optString("ownership_mode")) ?: return false
         val newStatus=profile.optString("assignment_status").takeIf { it=="assigned"||it=="unassigned" } ?: return false
         val welcomed=unassigned&&newStatus=="assigned"&&newMode==SetupMode.STUDENT
+        // Back to "No student yet" from the dashboard: clean the previous student's traces.
+        if(context!=null&&!unassigned&&newStatus=="unassigned"&&newMode==SetupMode.STUDENT)StudentReset.request(context)
+        if(context!=null&&newStatus=="assigned")StudentReset.cancel(context)
         save(newMode,newStatus)
         if(newStatus=="assigned")clearGuardianEnrolled()
         if(welcomed)queueWelcome(profile.optString("student_name").takeIf { it.isNotBlank()&&it!="null" })

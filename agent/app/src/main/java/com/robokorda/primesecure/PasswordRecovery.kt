@@ -60,6 +60,11 @@ object PasswordRecovery {
         check(AdminReceiver.dpm(context).resetPasswordWithToken(AdminReceiver.component(context), password, token, 0)) { "Android rejected the password reset. Check the device's password policy." }
         return JSONObject().put("reset", true)
     }
+    /** The saved escrow token for this enrollment, if any (used only on this device). */
+    internal fun token(context: Context): ByteArray? = runCatching {
+        prefs(context).takeIf { it.getString("device", null) == AgentStore(context).deviceId }
+            ?.getString("token", null)?.let { Base64.decode(it, Base64.NO_WRAP) }
+    }.getOrNull()
     fun clear(context: Context) {
         runCatching { AdminReceiver.dpm(context).clearResetPasswordToken(AdminReceiver.component(context)) }
         prefs(context).edit().clear().commit()
