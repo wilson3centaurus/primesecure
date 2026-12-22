@@ -11,7 +11,7 @@ Flutter apps for phones. Plan and decisions: [docs/PRIME_APPS_PLAN.md](../docs/P
 | `build-android.ps1` | Builds a release APK (or `-Aab` for Google Play) into `apps/dist/` with its SHA-256 |
 | `publish-android.ps1` | Publishes the signed APKs to our server (fixed download links) |
 
-PrimeParent needs the migration `20261222150000_prime_parent.sql` on the server before it can connect (see `docs/PRIME_APPS_PLAN.md` section 4).
+PrimeParent uses the `primesecure.parent_*` tables and functions (migration `20261222150000_prime_parent.sql`, applied 22 December 2026; see `docs/PRIME_APPS_PLAN.md` section 4).
 
 ## How the offline behaviour works
 
@@ -78,7 +78,7 @@ Check a build's signer: `java -jar <build-tools>\lib\apksigner.jar verify --prin
 |---|---|---|
 | PrimeAdmin | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin-older-phones.apk |
 | PrimeFind | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind-older-phones.apk |
-| PrimeParent (after its migration) | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent-older-phones.apk |
+| PrimeParent | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent-older-phones.apk |
 
 Versioned copies (`PrimeAdmin-1.0.0-b1-arm64.apk` ...) stay next to them, and `PrimeAdmin.json` / `PrimeFind.json` give the current version, SHA-256 and links (for an in-app update check later). Publishing a new build replaces the fixed links; phones may see the old file for up to 5 minutes. Phones ask once to allow "Install unknown apps" for WhatsApp or the browser. If the first link says "App not installed", the phone is an older 32-bit one: use the second link.
 
