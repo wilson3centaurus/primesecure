@@ -11,6 +11,9 @@
                                            Lost = no agent update can ever install again
                                            without reflashing each device.
     keys\student-ui\primesecure-ui-signing.pem   Signs student UI releases (release.json).
+    keys\prime-apps\                       %USERPROFILE%\.prime-apps: the release key and its password
+                                           for the phone apps (PrimeFind, PrimeAdmin, PrimeParent).
+                                           Lost = installed apps can never be updated.
     keys\ssh\primesecure_support_ed25519*  Root SSH access to the VPS (178.238.227.229).
     keys\firmware-dev\                     PrimeOS-RoboKorda\keys\development (AVB + APK dev keys
                                            used to re-sign vbmeta_system and firmware APKs).
@@ -54,6 +57,7 @@ New-Item -ItemType Directory -Force $outDir, $stage | Out-Null
 try {
   Copy-Required "$env:USERPROFILE\.android\debug.keystore" "$stage\keys\fleet-agent\debug.keystore"
   Copy-Required "$env:USERPROFILE\.ssh\primesecure-ui-signing.pem" "$stage\keys\student-ui\primesecure-ui-signing.pem"
+  Copy-Required "$env:USERPROFILE\.prime-apps" "$stage\keys\prime-apps"
   Copy-Required $sshKey "$stage\keys\ssh\primesecure_support_ed25519"
   Copy-Required "$sshKey.pub" "$stage\keys\ssh\primesecure_support_ed25519.pub"
   Copy-Required 'C:\Users\XO\Desktop\PrimeOS-RoboKorda\keys\development' "$stage\keys\firmware-dev"

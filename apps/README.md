@@ -8,6 +8,7 @@ Flutter apps for phones. Plan and decisions: [docs/PRIME_APPS_PLAN.md](../docs/P
 | `prime_find/` | **PrimeFind**: find a PrimeBook by PrimeID, serial, student name, QR or label photo; last location; Locate now; mark lost/found. Works offline |
 | `prime_admin/` | **PrimeAdmin**: one app for school admins (their school) and RoboKorda admins (school switcher). Overview (PrimeBooks, online, lost, low battery, 7-day screen time, most active students, top apps), PrimeBooks (search, filters, lock/unlock/suspend, message, Locate now, lost/found, per-device usage), Apps (App Store on/off, block/unblock), Settings (USB, Bluetooth, debugging, factory reset and the other dashboard device controls; wallpaper upload). Works offline |
 | `build-android.ps1` | Builds a release APK (or `-Aab` for Google Play) into `apps/dist/` with its SHA-256 |
+| `publish-android.ps1` | Publishes the signed APKs to our server (fixed download links) |
 
 PrimeParent will be added next to these and reuse `prime_core`.
 
@@ -39,27 +40,44 @@ The server URL and the public anon key are read like the agent build reads them 
 
 Tests: `flutter test` in `prime_core/`, `prime_find/` and `prime_admin/`.
 
-## Release signing key (do this once, before handing the app out)
+## Release signing key (created 22 December 2026)
 
-Until `prime_find/android/key.properties` exists, builds are signed with the debug key and named `-TEST`. A phone that installed a `-TEST` build must uninstall it before it can install a properly signed one, so only give `-TEST` builds to testers.
+One key signs all the phone apps:
 
-1. Create the key. Run this yourself and choose the password; keep the file off GitHub:
-   ```powershell
-   & "C:\Program Files\Eclipse Adoptium\jdk-17.0.19.10-hotspot\bin\keytool.exe" -genkeypair -v -keystore C:\Users\XO\Desktop\PrimeOS-RoboKorda\keys\prime-apps-upload.jks -alias prime-apps -keyalg RSA -keysize 4096 -validity 10000
-   ```
-2. Create `apps/prime_find/android/key.properties` and the same file in `apps/prime_admin/android/` (both git-ignored):
-   ```properties
-   storeFile=C:\\Users\\XO\\Desktop\\PrimeOS-RoboKorda\\keys\\prime-apps-upload.jks
-   storePassword=...
-   keyAlias=prime-apps
-   keyPassword=...
-   ```
-3. Back up the `.jks` and its password with the fleet keys (`make-secure-backup.ps1`). **If this key is lost, installed apps can never be updated.**
+| Item | Value |
+|---|---|
+| Key | `%USERPROFILE%\.prime-apps\prime-apps-upload.jks` (PKCS12, RSA 4096, valid until 2054, alias `prime-apps`) |
+| Password | `%USERPROFILE%\.prime-apps\prime-apps-upload.password.txt` (random; the folder is readable only by this Windows account) |
+| Certificate SHA-256 | `38:EC:3F:2A:13:D0:56:9F:FF:1A:40:7A:7F:F7:8D:16:F1:3B:9E:9F:62:24:88:28:D3:77:0B:06:64:48:7C:1C` |
 
-One key can sign all three apps.
+Each app reads it through `android/key.properties` (git-ignored; holds the path and the password). Without that file a build is debug-signed and named `-TEST`. A phone with a `-TEST` build must uninstall it before it can install a signed one.
+
+`tools/maintenance/make-secure-backup.ps1` includes the `.prime-apps` folder. **Run it after creating or changing the key: if the key is lost, installed apps can never be updated.**
+
+Building on another PC: copy the `.prime-apps` folder there (from the encrypted backup) and create `apps/<app>/android/key.properties`:
+```properties
+storeFile=C:/Users/<you>/.prime-apps/prime-apps-upload.jks
+storePassword=<contents of the password file>
+keyAlias=prime-apps
+keyPassword=<same>
+```
+
+Check a build's signer: `java -jar <build-tools>\lib\apksigner.jar verify --print-certs <apk>` must show the SHA-256 above.
 
 ## Distribution
 
-- **Our server (direct download):** host the signed APK at a fixed link, share it on WhatsApp, and publish the SHA-256 next to it. Phones ask once to allow "Install unknown apps" for WhatsApp or the browser. In-app update checks come in a later version.
-- **Google Play:** a *personal* developer account created after 13 November 2023 must run a closed test with at least 12 testers for 14 days in a row before Google allows production. An *organisation* account (RoboKorda, needs a D-U-N-S number) is the usual way round this rule. Upload the `-Aab` build signed with the key above, and enrol in Play App Signing.
-- PrimeFind and PrimeAdmin are staff tools; they can also stay "internal testing" on Play (up to 100 named testers, no review wait).
+**Our server (now).** Build, then publish:
+```powershell
+.\apps\build-android.ps1 -App prime_admin
+.\apps\publish-android.ps1 -App prime_admin
+```
+`publish-android.ps1` uploads over SSH to the public Storage bucket `primesecure-apps` (APK and JSON only) and checks every file through its public link. The links never change, so they can go on WhatsApp:
+
+| App | Most phones (arm64) | Older phones (arm32) |
+|---|---|---|
+| PrimeAdmin | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin-older-phones.apk |
+| PrimeFind | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind-older-phones.apk |
+
+Versioned copies (`PrimeAdmin-1.0.0-b1-arm64.apk` ...) stay next to them, and `PrimeAdmin.json` / `PrimeFind.json` give the current version, SHA-256 and links (for an in-app update check later). Publishing a new build replaces the fixed links; phones may see the old file for up to 5 minutes. Phones ask once to allow "Install unknown apps" for WhatsApp or the browser. If the first link says "App not installed", the phone is an older 32-bit one: use the second link.
+
+**Google Play (later).** A *personal* developer account created after 13 November 2023 must run a closed test with at least 12 testers for 14 days in a row before Google allows production. An *organisation* account (RoboKorda, needs a D-U-N-S number) is the usual way round this rule. Upload the `-Aab` build signed with the key above, and enrol in Play App Signing. PrimeFind and PrimeAdmin are staff tools; they can also stay "internal testing" on Play (up to 100 named testers, no review wait).
