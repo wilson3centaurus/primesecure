@@ -107,6 +107,11 @@ The dashboard Overview now has a **Parent enrolments** feed:
 
 ## 8. Order of work
 
+**Progress (22 December 2026):** PrimeFind v1 is built in `apps/prime_find` on the shared `apps/prime_core` package (see `apps/README.md`).
+- **Done:** offline encrypted copy, search, QR, label OCR, last location, Locate now, mark lost/found through the offline queue, and the phone-lock gate.
+- **Needs no migration.**
+- **Open:** a release signing key, a hosted download link, and a lookup audit log (that one needs a migration).
+
 | Phase | What | Needs |
 |---|---|---|
 | 0 | Decisions (section 9); Firebase project; app signing key (not the debug keystore); download domain | You |
