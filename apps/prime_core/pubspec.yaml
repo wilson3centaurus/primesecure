@@ -13,7 +13,10 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
   local_auth: ^3.0.2
+  ota_update: ^7.1.0
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   supabase_flutter: ^2.18.5
   url_launcher: ^6.3.2
@@ -28,6 +31,8 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  assets:
+    - assets/brand/
 
   # To add assets to your package, add an assets section, like this:
   # assets:

@@ -86,10 +86,6 @@ class OverviewTab extends StatelessWidget {
               trailing: Text(hours(a.ms), style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
         ]),
-        const SizedBox(height: 12),
-        const InfoCard(title: 'Coming with the next PrimeSecure update', children: [
-          Text('Usage by time of day and the Wi-Fi networks each PrimeBook connects to. PrimeBooks do not report these yet; they arrive with an agent update.'),
-        ]),
       ]),
     );
   }

@@ -22,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _query = TextEditingController();
   Timer? _timer;
   bool _showLost = false;
+  final _updater = AppUpdater(appName: 'PrimeFind');
 
   FindStore get store => widget.store;
 
@@ -30,7 +31,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     store.sync();
-    _timer = Timer.periodic(const Duration(minutes: 10), (_) => store.sync());
+    _updater.check();
+    _timer = Timer.periodic(const Duration(minutes: 10), (_) {
+      store.sync();
+      _updater.check(every: const Duration(hours: 6));
+    });
   }
 
   @override
@@ -38,18 +43,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _query.dispose();
+    _updater.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    _updater.check(every: const Duration(hours: 6));
     final last = store.clock.lastSyncedAt;
     if (last == null || DateTime.now().toUtc().difference(last) > const Duration(minutes: 2)) store.sync();
   }
 
-  void _open(DeviceRecord d) =>
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => DeviceScreen(store: store, deviceId: d.id)));
+  Future<void> _checkUpdates() async {
+    await _updater.check();
+    if (!mounted || _updater.visible) return;
+    final v = _updater.installedVersion;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('You have the latest PrimeFind${v == null || v.isEmpty ? '' : ' ($v)'}.')));
+  }
+
+  void _open(DeviceRecord d) =>      Navigator.of(context).push(MaterialPageRoute(builder: (_) => DeviceScreen(store: store, deviceId: d.id)));
 
   Future<void> _scanQr() async {
     final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ScanScreen()));
@@ -158,9 +171,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 icon: Badge(isLabelVisible: store.pendingActions > 0, label: Text('${store.pendingActions}'), child: const Icon(Icons.outbox_outlined)),
               ),
               PopupMenuButton<String>(
-                onSelected: (v) => v == 'full' ? store.sync(full: true) : _signOut(),
+                onSelected: (v) => switch (v) {
+                  'full' => store.sync(full: true),
+                  'update' => _checkUpdates(),
+                  _ => _signOut(),
+                },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'full', child: Text('Download everything again')),
+                  PopupMenuItem(value: 'update', child: Text('Check for updates')),
                   PopupMenuItem(value: 'out', child: Text('Sign out')),
                 ],
               ),
@@ -168,6 +186,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           body: Column(children: [
             SyncBanner(clock: store.clock, pendingActions: store.pendingActions, onRefresh: () => store.sync()),
+            UpdateBanner(updater: _updater),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: TextField(

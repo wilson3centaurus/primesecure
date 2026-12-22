@@ -45,23 +45,32 @@ class PrimeParentApp extends StatefulWidget {
 
 class _PrimeParentAppState extends State<PrimeParentApp> with WidgetsBindingObserver {
   Timer? _periodic;
+  final _updater = AppUpdater(appName: 'PrimeParent');
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.store.sync();
-    _periodic = Timer.periodic(const Duration(minutes: 10), (_) => widget.store.sync());
+    _updater.check();
+    _periodic = Timer.periodic(const Duration(minutes: 10), (_) {
+      widget.store.sync();
+      _updater.check(every: const Duration(hours: 6));
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.store.sync();
+    if (state == AppLifecycleState.resumed) {
+      widget.store.sync();
+      _updater.check(every: const Duration(hours: 6));
+    }
   }
 
   @override
   void dispose() {
     _periodic?.cancel();
+    _updater.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -74,7 +83,7 @@ class _PrimeParentAppState extends State<PrimeParentApp> with WidgetsBindingObse
       theme: PrimeTheme.light(),
       home: ListenableBuilder(
         listenable: widget.store,
-        builder: (context, _) => widget.store.signedIn ? HomeScreen(store: widget.store) : ConnectScreen(store: widget.store),
+        builder: (context, _) => widget.store.signedIn ? HomeScreen(store: widget.store, updater: _updater) : ConnectScreen(store: widget.store),
       ),
     );
   }

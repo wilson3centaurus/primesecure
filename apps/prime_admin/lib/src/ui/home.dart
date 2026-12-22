@@ -21,6 +21,7 @@ class AdminHome extends StatefulWidget {
 class _AdminHomeState extends State<AdminHome> with WidgetsBindingObserver {
   int _tab = 0;
   Timer? _timer;
+  final _updater = AppUpdater(appName: 'PrimeAdmin');
   AdminStore get store => widget.store;
 
   @override
@@ -28,25 +29,37 @@ class _AdminHomeState extends State<AdminHome> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     store.sync();
-    _timer = Timer.periodic(const Duration(minutes: 10), (_) => store.sync());
+    _updater.check();
+    _timer = Timer.periodic(const Duration(minutes: 10), (_) {
+      store.sync();
+      _updater.check(every: const Duration(hours: 6));
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _updater.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    _updater.check(every: const Duration(hours: 6));
     final last = store.clock.lastSyncedAt;
     if (last == null || DateTime.now().toUtc().difference(last) > const Duration(minutes: 2)) store.sync();
   }
 
-  Future<void> _pickSchool() async {
-    final schools = (store.snapshot?.schools.entries.toList() ?? [])..sort((a, b) => a.value.compareTo(b.value));
+  Future<void> _checkUpdates() async {
+    await _updater.check();
+    if (!mounted || _updater.visible) return;
+    final v = _updater.installedVersion;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('You have the latest PrimeAdmin${v == null || v.isEmpty ? '' : ' ($v)'}.')));
+  }
+
+  Future<void> _pickSchool() async {    final schools = (store.snapshot?.schools.entries.toList() ?? [])..sort((a, b) => a.value.compareTo(b.value));
     final filter = ValueNotifier('');
     final picked = await showModalBottomSheet<String>(
       context: context,
@@ -148,11 +161,13 @@ class _AdminHomeState extends State<AdminHome> with WidgetsBindingObserver {
                 onSelected: (v) => switch (v) {
                   'school' => _pickSchool(),
                   'full' => store.sync(full: true),
+                  'update' => _checkUpdates(),
                   _ => _signOut(),
                 },
                 itemBuilder: (_) => [
                   if (p.isRoboKorda) const PopupMenuItem(value: 'school', child: Text('Switch school')),
                   const PopupMenuItem(value: 'full', child: Text('Download everything again')),
+                  const PopupMenuItem(value: 'update', child: Text('Check for updates')),
                   const PopupMenuItem(value: 'out', child: Text('Sign out')),
                 ],
               ),
@@ -160,6 +175,7 @@ class _AdminHomeState extends State<AdminHome> with WidgetsBindingObserver {
           ),
           body: Column(children: [
             SyncBanner(clock: store.clock, pendingActions: store.pendingActions, onRefresh: () => store.sync()),
+            UpdateBanner(updater: _updater),
             Expanded(child: tabs[_tab]),
           ]),
           bottomNavigationBar: NavigationBar(
