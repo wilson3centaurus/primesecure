@@ -18,3 +18,7 @@ agent/.kotlin/
 .vercel/
 artifacts/
 __pycache__/
+
+# Prime mobile apps: built APKs/AABs and signing keys
+apps/dist/
+apps/*/android/key.properties
