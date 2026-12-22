@@ -110,7 +110,8 @@ The dashboard Overview now has a **Parent enrolments** feed:
 **Progress (22 December 2026):** PrimeFind v1 is built in `apps/prime_find` on the shared `apps/prime_core` package (see `apps/README.md`).
 - **Done:** offline encrypted copy, search, QR, label OCR, last location, Locate now, mark lost/found through the offline queue, and the phone-lock gate.
 - **Needs no migration.**
-- **Open:** a release signing key, a hosted download link, and a lookup audit log (that one needs a migration).
+- **Done 22 Dec:** release signing key (`%USERPROFILE%\.prime-apps`, in the secure backup) and download links on our server (`apps/publish-android.ps1`, bucket `primesecure-apps`; see `apps/README.md`).
+- **Open:** a lookup audit log (needs a migration) and an in-app update check (reads `<App>.json` next to the APK).
 
 **PrimeAdmin v1** is built in `apps/prime_admin` on the same `prime_core` (shared directory sync, staff actions and screens moved there from PrimeFind).
 - **Done:** one app for both roles (school switcher for RoboKorda admins); Overview (PrimeBooks, online, lost, low battery, 7-day screen time, most active students, top apps); PrimeBooks (search, filters, lock/unlock/suspend, message, Locate now, lost/found, per-device usage); Apps (App Store on/off, block/unblock from installed apps or by package name); Settings (the 13 dashboard device controls incl. USB, plus wallpaper upload). Everything works offline through the outbox.
