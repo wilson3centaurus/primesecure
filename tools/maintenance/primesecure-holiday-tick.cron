@@ -1,0 +1,4 @@
+# Holiday profile: just after each hour, move schools in or out of holiday at the boundaries (midnight Zimbabwe time)
+# and send the "3 days to go" notices. Safe to run any time and as often as you like: notices go out once only.
+# Install (as root):  install -m 644 primesecure-holiday-tick.cron /etc/cron.d/primesecure-holiday-tick
+5 * * * * root /usr/bin/flock -n /run/primesecure-holiday-tick.lock /usr/bin/docker exec supabase-db psql -X -q -A -t -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -c "select primesecure.holiday_tick()" >> /var/log/primesecure-holiday-tick.log 2>&1

@@ -28,6 +28,8 @@ import { DeviceWallpaper } from "@/components/setup-progress";
 import { ConvertPrivateForm } from "../../enrol/convert-form";
 import { TransferForm, UnassignForm } from "./student-controls";
 import { ParentInviteForm, type ParentStatus } from "./parent-invite-form";
+import { HolidayPanel } from "./holiday-panel";
+import type { DeviceHoliday } from "@/lib/holiday";
 import { OfflineUnlockPanel, RevealPasswordPanel } from "./password-tools";
 import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
 import { dateTime as vaultDate } from "@/lib/format";
@@ -51,6 +53,9 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
   if (!data) notFound();
   const d = data as Device;
   const manager = canManage(staff, d.school_id);
+  // Absent (null) until the holiday migration is applied; the panel simply stays hidden.
+  const { data: holidayData } = await supabase.schema("primesecure").rpc("staff_holiday_device_state", { p_device: d.id });
+  const holiday = (holidayData ?? null) as DeviceHoliday | null;
   const [ownPolicy, commands, { data: library }, { data: locationRows }, {data:groups}, {data:runtime}, {data:studentRecord}, diagnostics] = await Promise.all([
     getPolicy(d.school_id, d.id),
     recentCommands(d.id),
@@ -161,6 +166,7 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
               </details>
             </section>
           )}
+          {holiday && enrolled && !isPrivate && <HolidayPanel deviceId={d.id} holiday={holiday} canControl={staff.role === "super_admin"} />}
           {guardian ? <section className="card p-4"><h2 className="mb-2 font-semibold">Enrolled by a parent</h2>
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               {([["Parent / guardian", `${guardian.guardian_first_name} ${guardian.guardian_last_name} (${guardian.relationship})`], ["National ID", guardian.guardian_id_number],
