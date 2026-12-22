@@ -1,16 +1,5 @@
-# prime_parent
+# PrimeParent
 
-PrimeParent: follow your child's PrimeBook
+The parent app: connect with the school's WhatsApp invite, then follow your child's PrimeBook (status, last location, Locate now, activity). Offline-first on `../prime_core`; talks to the dashboard's `/api/parent/*` (no Supabase login).
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Build, signing and distribution: [../README.md](../README.md). Plan: [../../docs/PRIME_APPS_PLAN.md](../../docs/PRIME_APPS_PLAN.md) section 4.
