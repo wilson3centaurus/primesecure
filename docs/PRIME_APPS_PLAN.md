@@ -46,6 +46,12 @@ Both work. Flutter wins if PrimeParent must ever reach iPhone parents; Kotlin wi
 
 ## 4. PrimeParent
 
+**Progress (22 December 2026): v1 live. Migration applied to production on 22 Dec (backup `/root/primesecure-backups/20261222150000_prime_parent-20261222T120906Z`); app published at the fixed link.**
+- **No Supabase login for parents.** The auth server is shared by every project on the VPS, and its `authenticated` role can reach other projects' tables, so a parent never gets a JWT. Redeeming an invite returns an opaque session token (only its SHA-256 is stored). The app calls the dashboard's `/api/parent/{redeem,home,locate,sign-out}`, which calls `primesecure.parent_*` with the service role; those functions answer only for that parent's own children.
+- **Migration `20261222150000_prime_parent.sql`** (all in `primesecure`): `parent_accounts`, `parent_invites`, `parent_links`, `parent_sessions`, `parent_locates`; `staff_create_parent_invite` (school admins) and `parent_redeem` / `parent_home` / `parent_locate` / `parent_sign_out` (service role only). Tested on a throwaway local PostgreSQL with stand-ins for the production tables: 39 checks (isolation between families, single-use and expiring codes, 5-try lock, 3 locates a day, student notified, unassign removes access, sign-out, staff cannot read tokens or code hashes).
+- **Invites:** dashboard PrimeBook page â†’ "Invite parent" (when a guardian enrolment exists) â†’ one-time code (7 days) + "Send on WhatsApp" with the download link and `https://primesecure-beta.vercel.app/parent#CODE` (code in the fragment, never logged). The page opens the app with the code or downloads it.
+- **App (`apps/prime_parent`, `com.robokorda.primeparent`):** connect screen, child view (status, battery, last location + Open in Maps + Locate now, 7-day activity, help). Encrypted offline copy; Locate now waits in the outbox when offline. 8 tests.
+- **Not in v1:** school notices, lost/damaged case from the app, push notifications (FCM), parentâ†”child chat (section 5), ERP.
 **Getting in (no SMS costs):**
 1. The parent's details already exist in `primesecure.guardian_enrolments` (name, phone, WhatsApp, relationship, child, school).
 2. The school or RoboKorda presses "Invite parent". This creates a single-use invite link with a short expiry. Only its hash is stored, the same pattern as setup codes.

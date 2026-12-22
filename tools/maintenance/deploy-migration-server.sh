@@ -48,6 +48,10 @@ for f in "${FUNCTIONS[@]}"; do # a function that takes parameters answers 404 to
   ps="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/rest/v1/rpc/$f" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Content-Profile: primesecure' -H 'content-type: application/json' --data '{}')"
   [[ "$ps" =~ ^(401|403)$ ]] && break
 done
+# Functions that all take parameters answer 404 to that empty call; a new table needs no arguments.
+if [[ ! "$ps" =~ ^(401|403)$ && ${#TABLES[@]} -gt 0 ]]; then
+  ps="$(curl -sS -o /dev/null -w '%{http_code}' "$API_URL/rest/v1/${TABLES[0]}?select=*&limit=1" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Accept-Profile: primesecure')"
+fi
 [[ "$pub" =~ ^(200|401)$ ]] || fail "PostgREST public check returned $pub (backup: $backup)"
 [[ "$ps" =~ ^(401|403)$ ]] || fail "PostgREST primesecure RPC check returned $ps, expected anon to be refused (backup: $backup)"
 cat > "$backup/deployment-receipt.txt" <<RECEIPT

@@ -21,11 +21,11 @@
   .\apps\build-android.ps1 -App prime_admin; .\apps\publish-android.ps1 -App prime_admin
 #>
 param(
-  [Parameter(Mandatory)] [ValidateSet('prime_find', 'prime_admin')] [string] $App
+  [Parameter(Mandatory)] [ValidateSet('prime_find', 'prime_admin', 'prime_parent')] [string] $App
 )
 $ErrorActionPreference = 'Stop'
 
-$names = @{ prime_find = 'PrimeFind'; prime_admin = 'PrimeAdmin' }
+$names = @{ prime_find = 'PrimeFind'; prime_admin = 'PrimeAdmin'; prime_parent = 'PrimeParent' }
 $name = $names[$App]
 $server = 'root@178.238.227.229'
 $sshKey = Join-Path $env:USERPROFILE '.ssh\primesecure_support_ed25519'

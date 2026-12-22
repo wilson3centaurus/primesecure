@@ -7,10 +7,11 @@ Flutter apps for phones. Plan and decisions: [docs/PRIME_APPS_PLAN.md](../docs/P
 | `prime_core/` | Shared package: encrypted offline copy (`Vault`), offline action queue (`Outbox`), PrimeBook directory sync and search, staff actions (lost/found, Locate now, lock/suspend, message), shared screens (login, PrimeBook cards, queued actions), phone-lock gate, sync banner, theme |
 | `prime_find/` | **PrimeFind**: find a PrimeBook by PrimeID, serial, student name, QR or label photo; last location; Locate now; mark lost/found. Works offline |
 | `prime_admin/` | **PrimeAdmin**: one app for school admins (their school) and RoboKorda admins (school switcher). Overview (PrimeBooks, online, lost, low battery, 7-day screen time, most active students, top apps), PrimeBooks (search, filters, lock/unlock/suspend, message, Locate now, lost/found, per-device usage), Apps (App Store on/off, block/unblock), Settings (USB, Bluetooth, debugging, factory reset and the other dashboard device controls; wallpaper upload). Works offline |
+| `prime_parent/` | **PrimeParent**: for parents, connected with a one-time WhatsApp invite + the last 4 characters of their national ID. Per child: PrimeBook status and battery, last location + Locate now (3 a day; the student is told), 7-day screen time and top apps. No Supabase login: talks to the dashboard's `/api/parent/*` with its own session token. Works offline |
 | `build-android.ps1` | Builds a release APK (or `-Aab` for Google Play) into `apps/dist/` with its SHA-256 |
 | `publish-android.ps1` | Publishes the signed APKs to our server (fixed download links) |
 
-PrimeParent will be added next to these and reuse `prime_core`.
+PrimeParent uses the `primesecure.parent_*` tables and functions (migration `20261222150000_prime_parent.sql`, applied 22 December 2026; see `docs/PRIME_APPS_PLAN.md` section 4).
 
 ## How the offline behaviour works
 
@@ -77,6 +78,7 @@ Check a build's signer: `java -jar <build-tools>\lib\apksigner.jar verify --prin
 |---|---|---|
 | PrimeAdmin | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeAdmin-older-phones.apk |
 | PrimeFind | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeFind-older-phones.apk |
+| PrimeParent | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent.apk | https://api.robokorda.duckdns.org/storage/v1/object/public/primesecure-apps/PrimeParent-older-phones.apk |
 
 Versioned copies (`PrimeAdmin-1.0.0-b1-arm64.apk` ...) stay next to them, and `PrimeAdmin.json` / `PrimeFind.json` give the current version, SHA-256 and links (for an in-app update check later). Publishing a new build replaces the fixed links; phones may see the old file for up to 5 minutes. Phones ask once to allow "Install unknown apps" for WhatsApp or the browser. If the first link says "App not installed", the phone is an older 32-bit one: use the second link.
 

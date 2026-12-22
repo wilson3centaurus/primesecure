@@ -27,6 +27,7 @@ import { RemoteCaptureResults } from "@/components/remote-capture-results";
 import { DeviceWallpaper } from "@/components/setup-progress";
 import { ConvertPrivateForm } from "../../enrol/convert-form";
 import { TransferForm, UnassignForm } from "./student-controls";
+import { ParentInviteForm, type ParentStatus } from "./parent-invite-form";
 import { OfflineUnlockPanel, RevealPasswordPanel } from "./password-tools";
 import { createAdminClient, hasAdminConfig } from "@/lib/supabase/admin";
 import { dateTime as vaultDate } from "@/lib/format";
@@ -67,8 +68,22 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
     .select("ownership_mode,assignment_status").eq("device_id", d.id).maybeSingle();
   // Parent or guardian who enrolled this PrimeBook at home (RLS: staff who manage the school).
   const { data: guardian } = manager ? await supabase.schema("primesecure").from("guardian_enrolments")
-    .select("guardian_first_name,guardian_last_name,guardian_id_number,guardian_phone,guardian_whatsapp,home_address,relationship,student_dob,created_at")
+    .select("id,guardian_first_name,guardian_last_name,guardian_id_number,guardian_phone,guardian_whatsapp,home_address,relationship,student_dob,created_at")
     .eq("device_id", d.id).maybeSingle() : { data: null };
+  // PrimeParent: is the parent's app connected, or an invite waiting? (Missing tables answer
+  // with an error before the PrimeParent migration is applied; the panel then shows "not connected".)
+  const parentStatus: ParentStatus = { connectedAt: null, invite: null };
+  if (guardian) {
+    const [{ data: link }, { data: invite }] = await Promise.all([
+      supabase.schema("primesecure").from("parent_links").select("created_at").eq("enrolment_id", guardian.id).order("created_at").limit(1).maybeSingle(),
+      supabase.schema("primesecure").from("parent_invites").select("expires_at,used_at,failed_attempts").eq("enrolment_id", guardian.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (link) parentStatus.connectedAt = dateTime(link.created_at);
+    if (invite) parentStatus.invite = {
+      expires: dateTime(invite.expires_at), used: Boolean(invite.used_at), locked: invite.failed_attempts >= 5,
+      live: !invite.used_at && invite.failed_attempts < 5 && new Date(invite.expires_at) > new Date(),
+    };
+  }
   const realSchools = staff.role === "super_admin"
     ? await Promise.all([
         supabase.from("schools").select("id,name").order("name"),
@@ -152,7 +167,8 @@ export default async function DevicePage({ params }: PageProps<"/devices/[id]">)
                 ["Phone", guardian.guardian_phone], ["WhatsApp", guardian.guardian_whatsapp], ["Home address", guardian.home_address],
                 ["Student date of birth", guardian.student_dob], ["Enrolled on", dateTime(guardian.created_at)]] as [string, string][]).map(([k, v]) =>
                 <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="break-words text-slate-900">{v}</dd></div>)}
-            </dl></section> : null}
+            </dl>
+            <div className="mt-4"><ParentInviteForm deviceId={d.id} status={parentStatus} /></div></section> : null}
           {manager && enrolled && (transferSchools.length > 0 || !unassigned) && (
             <section className="card space-y-5 p-4" aria-label="Move or reset">
               <h2 className="font-semibold">Move or reset</h2>

@@ -13,6 +13,9 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/prime-media/search") return NextResponse.next();
   // PrimeBooks report student-set passwords with their device bearer token; the route verifies it.
   if (request.nextUrl.pathname === "/api/password-vault") return NextResponse.next();
+  // PrimeParent: the public invite page (code in the #fragment, no school data) and the app's
+  // API, which checks the parent's own session token in the route.
+  if (request.nextUrl.pathname === "/parent" || request.nextUrl.pathname.startsWith("/api/parent/")) return NextResponse.next();
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
