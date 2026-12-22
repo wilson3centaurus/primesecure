@@ -80,6 +80,20 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             WorkManager.getInstance(context).cancelUniqueWork("diagnostics")
         }
 
+        /**
+         * Reads this PrimeBook's own mode and assignment (a few hundred bytes) and records it.
+         * Servers without the profile RPC keep the state saved at setup. Returns true when the
+         * server answered.
+         */
+        internal suspend fun observeOwnership(context: Context, store: AgentStore): Boolean =
+            runCatching { SupabaseApi(store).rpc("device_profile", schema = "primesecure") }
+                .onSuccess { profile ->
+                    if (DeviceOwnershipStore(context).observe(profile, context)) {
+                        DeviceLog.event(context, "info", "setup", "device_assigned")
+                    }
+                    runCatching { StudentReset.runIfNeeded(context) }
+                }.isSuccess
+
         /** One heartbeat: report device state, receive status + policy, apply it, run queued commands. */
         suspend fun checkIn(context: Context): JSONObject = heartbeatLock.withLock { checkInUnlocked(context) }
 
@@ -110,6 +124,10 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 if(status=="locked") DeviceState.apply(context,status)
                 DeviceSafety.bind(context,store.deviceId!!)
                 DeviceSafety.observe(context,response.optJSONObject("recovery_control"))
+                // Ask "am I assigned?" BEFORE the multi-megabyte library list. It is a tiny call, so a
+                // PrimeBook on a slow link still learns it was enrolled (and unlocks) even when the
+                // library transfer below takes minutes.
+                val ownershipKnown = observeOwnership(context, store)
                 val sync=SupabaseApi(store).rpc("device_sync_state")
                 val syncRevision=sync.optLong("revision")
                 val changesPending=syncRevision>sync.optLong("applied_revision")
@@ -158,13 +176,7 @@ class CheckInWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 // lock or school). Servers without the profile RPC keep the state saved at setup.
                 runCatching { WifiVoucher.refresh(context) }
                 runCatching { WifiAutoJoin.refresh(context) }
-                runCatching { SupabaseApi(store).rpc("device_profile", schema = "primesecure") }
-                    .onSuccess { profile ->
-                        if (DeviceOwnershipStore(context).observe(profile, context)) {
-                            DeviceLog.event(context, "info", "setup", "device_assigned")
-                        }
-                        runCatching { StudentReset.runIfNeeded(context) }
-                    }
+                if (!ownershipKnown) observeOwnership(context, store) // the early ask failed; one more try
                 context.getSharedPreferences("agent-policy", Context.MODE_PRIVATE).edit().putString("policy", policy.toString()).putString("device",store.deviceId).commit()
                 val applier = PolicyApplier(context, store)
                 store.lastPolicySummary = applier.apply(policy, suspended = status == "suspended")

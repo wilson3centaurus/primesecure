@@ -28,20 +28,21 @@ class SupabaseApi(private val store: AgentStore) {
         return post("/functions/v1/enroll", body, bearer = store.anonKey)
     }
 
-    suspend fun rpc(name: String, args: JSONObject = JSONObject(), schema: String = "public"): JSONObject {
+    /** [bulk] is for multi-megabyte replies (the school library list): see [bulkHttp]. */
+    suspend fun rpc(name: String, args: JSONObject = JSONObject(), schema: String = "public", bulk: Boolean = false): JSONObject {
         require(schema.matches(Regex("^[a-z][a-z0-9_]{0,62}$"))) { "Invalid API schema" }
         return try {
-            post("/rest/v1/rpc/$name", args, bearer = accessToken(), schema = schema)
+            post("/rest/v1/rpc/$name", args, bearer = accessToken(), schema = schema, bulk = bulk)
         } catch (e: ApiException) {
             if (e.code != 401) throw e
             // Token revoked or clock skew: drop it and sign in again once.
             store.accessToken = null
-            post("/rest/v1/rpc/$name", args, bearer = accessToken(), schema = schema)
+            post("/rest/v1/rpc/$name", args, bearer = accessToken(), schema = schema, bulk = bulk)
         }
     }
 
     /** Combines the legacy public catalogue with the schema-isolated chat payload. */
-    suspend fun deviceHub(): JSONObject = rpc("device_hub")
+    suspend fun deviceHub(): JSONObject = rpc("device_hub", bulk = true)
         .put("student_chat", rpc("device_chat_hub", schema = "primesecure"))
         .put("student_chat_features", true)
 
@@ -125,7 +126,7 @@ class SupabaseApi(private val store: AgentStore) {
         return token
     }
 
-    private suspend fun post(path: String, body: JSONObject, bearer: String, schema: String? = null): JSONObject =
+    private suspend fun post(path: String, body: JSONObject, bearer: String, schema: String? = null, bulk: Boolean = false): JSONObject =
         withContext(Dispatchers.IO) {
             val base = store.serverUrl
             if (base.isBlank()) throw ApiException(0, "No server URL configured")
@@ -141,7 +142,7 @@ class SupabaseApi(private val store: AgentStore) {
                 }
                 .post(body.toString().toRequestBody(JSON))
                 .build()
-            http.newCall(request).executeCancellable { response ->
+            (if (bulk) bulkHttp else http).newCall(request).executeCancellable { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw ApiException(response.code, errorMessage(response.code, text))
                 if (text.isBlank() || text == "null") JSONObject() else JSONObject(text)
@@ -163,6 +164,16 @@ class SupabaseApi(private val store: AgentStore) {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(60, TimeUnit.SECONDS)
+            .build()
+
+        /**
+         * The school library list is several megabytes. At 30 KB/s that is minutes, so the 60 s
+         * deadline of [http] would cut it off on every attempt. A stalled link (no bytes for 60 s)
+         * still fails fast; a slow but moving one is allowed up to 10 minutes.
+         */
+        private val bulkHttp: OkHttpClient = http.newBuilder()
+            .callTimeout(10, TimeUnit.MINUTES)
+            .readTimeout(60, TimeUnit.SECONDS)
             .build()
 
         /** APKs and files can be large on school Wi-Fi: no overall call deadline. */
