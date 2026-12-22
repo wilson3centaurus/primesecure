@@ -9,6 +9,7 @@
 - [SERVER_OPS_DASHBOARD.md](SERVER_OPS_DASHBOARD.md) — private browser dashboard for the VPS (Tailscale, Cockpit, Ops page), automatic updates/reboots, Docker port firewall
 | [SECURITY_REVIEW_2026-12-17.md](SECURITY_REVIEW_2026-12-17.md) | Ranked loopholes and fixes (open server ports, keys, domain, MFA) |
 | [ROADMAP_AND_SCALING_2027.md](ROADMAP_AND_SCALING_2027.md) | 2,300-device January plan, product goals, rebrand checklist |
+| [PRIME_APPS_PLAN.md](PRIME_APPS_PLAN.md) | Mobile apps plan (22 Dec): PrimeParent, PrimeAdmin, PrimeFind, offline-first design, parent chat windows |
 | [SETUP.md](SETUP.md) | Developer setup |
 
 Firmware (PrimeOS image, flashing, rebuilding): `C:\Users\XO\Desktop\PrimeOS-RoboKorda\docs\README.md`, especially `V28B_PRODUCTION_BUILD.md`, `REPLICATION_GUIDE.md` and `PROJECT_HISTORY_AND_WAYS_OF_WORKING.md`.
