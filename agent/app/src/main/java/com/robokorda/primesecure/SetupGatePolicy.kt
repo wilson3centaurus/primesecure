@@ -90,7 +90,7 @@ internal object SetupGatePolicy {
                 )
             }
         }
-        ManualAppHides.safeSystemHides.forEach { pkg ->
+        (ManualAppHides.safeSystemHides - MicroGCompanion.keepVisible(context)).forEach { pkg ->
             if (runCatching { context.packageManager.getApplicationInfo(pkg, 0) }.isSuccess) {
                 runCatching { dpm.setApplicationHidden(admin, pkg, true) }
             }
@@ -246,9 +246,10 @@ internal object SetupGatePolicy {
         // Private and RoboKorda staff PrimeBooks keep these apps; this also restores them on
         // PrimeBooks that an older agent hid them on.
         val hide = ManualAppHides.defaultsFor(runCatching { DeviceOwnershipStore(context).mode }.getOrDefault(SetupMode.STUDENT)).isNotEmpty()
+        val keep = MicroGCompanion.keepVisible(context)
         ManualAppHides.safeSystemHides.forEach { pkg ->
             if (runCatching { context.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.isSuccess) {
-                runCatching { dpm.setApplicationHidden(admin, pkg, hide) }
+                runCatching { dpm.setApplicationHidden(admin, pkg, hide && pkg !in keep) }
             }
         }
         record(context, "managed_student_baseline")

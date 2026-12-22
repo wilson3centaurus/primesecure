@@ -275,7 +275,7 @@ class PolicyApplier(private val context: Context, private val store: AgentStore)
         val essential=AppSafety.essentialPackages(context)
         val exceptions=ManualAppHides.firmwareExceptions(if(paused) emptySet() else hidden,essential,userUnlocked,screenUnlocked,uptime)
         val allProtected=AppSafety.protectedPackages(context)
-        val protected = allProtected-exceptions
+        val protected = allProtected-exceptions+MicroGCompanion.keepVisible(context)
         @Suppress("DEPRECATION")
         val installed=pm.getInstalledApplications(android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES).map { it.packageName }.toSet()
 
