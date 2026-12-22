@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:prime_core/prime_core.dart';
 
 import 'backend.dart';
-import 'matching.dart';
 import 'models.dart';
 
 /// PrimeFind's state. Screens read only from [snapshot] (the encrypted copy on the
@@ -22,16 +21,7 @@ class FindStore extends ChangeNotifier {
   SyncClock clock = const SyncClock();
   bool loaded = false;
 
-  static const pageSize = 1000;
-  static const maxLocationPages = 30;
-  static const fullRefreshEvery = Duration(hours: 24);
-  static const firstLocationWindow = Duration(days: 120);
-
-  /// Overlap on the delta cursor, so rows written while a download was paging are
-  /// fetched again next time instead of skipped (duplicates are harmless).
-  static const cursorOverlap = Duration(minutes: 2);
-
-  Future<void>? _running;
+  late final SyncRunner _runner = SyncRunner((full) => _sync(full: full));
   final List<Timer> _followUps = [];
 
   bool get signedIn => snapshot != null;
@@ -92,9 +82,9 @@ class FindStore extends ChangeNotifier {
   }
 
   /// Downloads changes and sends queued actions. Safe to call often: concurrent
-  /// calls share one run. Never throws; failures show in [clock].
+  /// calls made during a run get one more run after it. Never throws; failures show in [clock].
   Future<void> sync({bool full = false}) {
-    return _running ??= _sync(full: full).whenComplete(() => _running = null);
+    return _runner(full: full);
   }
 
   Future<void> _sync({required bool full}) async {
@@ -118,10 +108,7 @@ class FindStore extends ChangeNotifier {
         ..addAll(await api.schools());
 
       final now = DateTime.now().toUtc();
-      final doFull = full || s.devicesCursor == null || s.lastFullAt == null || now.difference(s.lastFullAt!) > fullRefreshEvery;
-      await _syncDevices(api, s, full: doFull);
-      if (doFull) s.lastFullAt = now;
-      await _syncLocations(api, s);
+      await syncDirectory(api, s, full: full, now: now);
 
       s.lastSyncedAt = now;
       _reindex();
@@ -136,64 +123,6 @@ class FindStore extends ChangeNotifier {
   }
 
   String _describe(Object e) => isOfflineError(e) ? 'No connection' : e.toString();
-
-  Future<void> _syncDevices(FindBackend api, FindSnapshot s, {required bool full}) async {
-    String? since;
-    if (!full && s.devicesCursor != null) {
-      final c = DateTime.tryParse(s.devicesCursor!);
-      since = c?.subtract(cursorOverlap).toUtc().toIso8601String();
-    }
-    final fresh = <String, DeviceRecord>{};
-    String? cursor = s.devicesCursor;
-    for (var offset = 0;; offset += pageSize) {
-      final rows = await api.devices(since: since, offset: offset, limit: pageSize);
-      for (final r in rows) {
-        final id = r['id'] as String;
-        final existing = s.devices[id];
-        final rec = existing == null ? DeviceRecord.fromRow(r) : (DeviceRecord.fromJson(existing.toJson())..applyRow(r));
-        fresh[id] = rec;
-        final u = r['updated_at'] as String?;
-        if (u != null && (cursor == null || _after(u, cursor))) cursor = u;
-      }
-      if (rows.length < pageSize) break;
-    }
-    if (full) {
-      // A full download is the complete list the user may see: anything missing
-      // was deleted or moved to a school they cannot see.
-      s.devices
-        ..clear()
-        ..addAll(fresh);
-    } else {
-      s.devices.addAll(fresh);
-    }
-    s.devicesCursor = cursor;
-  }
-
-  Future<void> _syncLocations(FindBackend api, FindSnapshot s) async {
-    var since = s.locationsCursor ?? DateTime.now().toUtc().subtract(firstLocationWindow).toIso8601String();
-    for (var page = 0; page < maxLocationPages; page++) {
-      final rows = await api.locations(since: since, offset: 0, limit: pageSize);
-      for (final r in rows) {
-        final d = s.devices[r['device_id'] as String];
-        final at = DateTime.tryParse(r['created_at'] as String);
-        if (d != null && at != null && (d.locatedAt == null || !at.isBefore(d.locatedAt!))) {
-          d
-            ..lat = (r['lat'] as num).toDouble()
-            ..lng = (r['lng'] as num).toDouble()
-            ..accuracy = (r['accuracy'] as num?)?.toDouble()
-            ..locatedAt = at;
-        }
-      }
-      if (rows.isNotEmpty) since = rows.last['created_at'] as String;
-      s.locationsCursor = since;
-      if (rows.length < pageSize) break;
-    }
-  }
-
-  static bool _after(String a, String b) {
-    final da = DateTime.tryParse(a), db = DateTime.tryParse(b);
-    return da != null && db != null && da.isAfter(db);
-  }
 
   // ---- actions (work offline; sent by the outbox) ---------------------------
 

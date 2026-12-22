@@ -1,4 +1,4 @@
-import 'models.dart';
+import 'device_record.dart';
 
 /// Upper case, letters and digits only: "pb-0012 34" and "PB001234" compare equal.
 String normalizeId(String v) => v.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');

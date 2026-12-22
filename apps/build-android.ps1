@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds a Prime mobile app (PrimeFind today; PrimeAdmin and PrimeParent later) as a release APK.
+  Builds a Prime mobile app (PrimeFind or PrimeAdmin; PrimeParent later) as a release APK.
 
 .DESCRIPTION
   Reads the server URL and the public anon key the same way the PrimeSecure agent build does
@@ -13,9 +13,10 @@
 
 .EXAMPLE
   .\apps\build-android.ps1 -App prime_find
+  .\apps\build-android.ps1 -App prime_admin
 #>
 param(
-  [ValidateSet('prime_find')] [string] $App = 'prime_find',
+  [ValidateSet('prime_find', 'prime_admin')] [string] $App = 'prime_find',
   [string] $Flutter = 'C:\tools\flutter\bin\flutter.bat',
   [switch] $Aab
 )
@@ -62,7 +63,7 @@ try {
 
 $version = (Select-String -Path (Join-Path $appDir 'pubspec.yaml') -Pattern '^version:\s*(\S+)').Matches[0].Groups[1].Value
 $signed = Test-Path (Join-Path $appDir 'android\key.properties')
-$names = @{ prime_find = 'PrimeFind' }
+$names = @{ prime_find = 'PrimeFind'; prime_admin = 'PrimeAdmin' }
 $suffix = if ($signed) { '' } else { '-TEST' }
 $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null

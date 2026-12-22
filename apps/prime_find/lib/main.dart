@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'src/backend.dart';
 import 'src/store.dart';
 import 'src/ui/home_screen.dart';
-import 'src/ui/login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,7 +51,14 @@ class PrimeFindApp extends StatelessWidget {
           if (!PrimeConfig.isConfigured) {
             return const Scaffold(body: Center(child: Padding(padding: EdgeInsets.all(32), child: Text('This build has no server settings. Build it with apps/build-android.ps1.', textAlign: TextAlign.center))));
           }
-          if (!store.signedIn) return LoginScreen(store: store);
+          if (!store.signedIn) {
+            return StaffLoginScreen(
+              appName: 'PrimeFind',
+              icon: Icons.travel_explore,
+              blurb: 'Find any PrimeBook by its PrimeID, QR code or label.',
+              onSignedIn: store.startSession,
+            );
+          }
           return AppLock(child: HomeScreen(store: store));
         },
       ),

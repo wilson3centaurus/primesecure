@@ -112,6 +112,11 @@ The dashboard Overview now has a **Parent enrolments** feed:
 - **Needs no migration.**
 - **Open:** a release signing key, a hosted download link, and a lookup audit log (that one needs a migration).
 
+**PrimeAdmin v1** is built in `apps/prime_admin` on the same `prime_core` (shared directory sync, staff actions and screens moved there from PrimeFind).
+- **Done:** one app for both roles (school switcher for RoboKorda admins); Overview (PrimeBooks, online, lost, low battery, 7-day screen time, most active students, top apps); PrimeBooks (search, filters, lock/unlock/suspend, message, Locate now, lost/found, per-device usage); Apps (App Store on/off, block/unblock from installed apps or by package name); Settings (the 13 dashboard device controls incl. USB, plus wallpaper upload). Everything works offline through the outbox.
+- **Needs no migration.**
+- **Open:** usage by time of day and Wi-Fi networks (agent update, phase 4); tagging actions as "via PrimeAdmin/PrimeFind" in the audit trail (migration). Today the server records lost/found and command requests with the staff ID, exactly as for the dashboard; lock/suspend and app rules are not in `device_control_audit` from either the dashboard or the apps.
+
 | Phase | What | Needs |
 |---|---|---|
 | 0 | Decisions (section 9); Firebase project; app signing key (not the debug keystore); download domain | You |
@@ -138,4 +143,4 @@ PrimeFind comes first because it is the smallest, it proves the offline sync des
 - Parents get data about **their own linked child only**, enforced in RLS, not in the app.
 - Location and chat need a clear notice to parents and students and a line in the school data-processing agreement.
 - Offline copies are encrypted and minimal; revoked accounts are wiped on next open.
-- Every staff action from a phone (lock, suspend, lost, app rules) goes to the existing audit trail (`device_control_audit`) with "via PrimeAdmin" or "via PrimeFind".
+- Every staff action from a phone (lock, suspend, lost, app rules) should go to the audit trail (`device_control_audit`) with "via PrimeAdmin" or "via PrimeFind". **Not yet:** v1 uses the dashboard's own paths, so lost/found and command requests are recorded with the staff ID, but there is no "via app" tag and lock/suspend/app rules are not audited (from the dashboard either). Needs a migration.
