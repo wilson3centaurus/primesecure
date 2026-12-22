@@ -288,7 +288,15 @@ class GuardianEnrolActivity : Activity() {
         scope.launch {
             val started = SystemClock.elapsedRealtime()
             var lastCheck = started
+            var lastAsk = 0L
             while (true) {
+                // Ask the server directly, a few hundred bytes, so a slow link or a long check-in
+                // behind us can never keep a freshly enrolled PrimeBook locked.
+                val asked = SystemClock.elapsedRealtime()
+                if (asked - lastAsk >= 5_000) {
+                    lastAsk = asked
+                    runCatching { CheckInWorker.observeOwnership(this@GuardianEnrolActivity, AgentStore(this@GuardianEnrolActivity)) }
+                }
                 if (DeviceOwnershipStore(this@GuardianEnrolActivity).policy(this@GuardianEnrolActivity) != OwnershipPolicy.LOCKED) {
                     DeviceOwnershipStore(this@GuardianEnrolActivity).clearGuardianEnrolled()
                     progress.setTextColor(FirstBootUi.green)
