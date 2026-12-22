@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prime_core/prime_core.dart';
 import 'package:prime_find/src/backend.dart';
-import 'package:prime_find/src/matching.dart';
-import 'package:prime_find/src/models.dart';
 import 'package:prime_find/src/store.dart';
 
 class MemoryKeyStore implements VaultKeyStore {

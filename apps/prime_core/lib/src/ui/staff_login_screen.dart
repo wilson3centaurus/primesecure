@@ -1,19 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:prime_core/prime_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../backend.dart';
-import '../store.dart';
+import '../directory/directory_sync.dart';
+import '../staff.dart';
+import '../theme.dart';
 
-class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.store});
-  final FindStore store;
+/// Email + password sign-in with the dashboard account, for the staff apps
+/// (PrimeFind, PrimeAdmin). Only school admins and RoboKorda admins get in.
+class StaffLoginScreen extends StatefulWidget {
+  const StaffLoginScreen({super.key, required this.appName, required this.icon, required this.blurb, required this.onSignedIn});
+
+  final String appName;
+  final IconData icon;
+  final String blurb;
+
+  /// Called with the admin's profile; it starts the app's session and first sync.
+  final Future<void> Function(StaffProfile profile) onSignedIn;
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  State<StaffLoginScreen> createState() => _StaffLoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _StaffLoginScreenState extends State<StaffLoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
@@ -35,16 +43,16 @@ class _LoginScreenState extends State<LoginScreen> {
       final profile = await StaffProfile.fetch(db);
       if (!profile.isAdmin) {
         await db.auth.signOut();
-        throw StateError('PrimeFind is for school admins and RoboKorda admins. This account is a ${profile.roleLabel.toLowerCase()}.');
+        throw StateError('${widget.appName} is for school admins and RoboKorda admins. This account is a ${profile.roleLabel.toLowerCase()}.');
       }
-      await widget.store.startSession(profile);
+      await widget.onSignedIn(profile);
     } on AuthApiException catch (e) {
       setState(() => _error = e.statusCode == '400' ? 'That email and password do not match.' : e.message);
     } on StateError catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
       setState(() => _error = isOfflineError(e)
-          ? 'No connection. Signing in needs the internet once; after that PrimeFind works offline.'
+          ? 'No connection. Signing in needs the internet once; after that ${widget.appName} works offline.'
           : 'Could not sign in: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -58,14 +66,11 @@ class _LoginScreenState extends State<LoginScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
           children: [
-            const Icon(Icons.travel_explore, size: 56, color: PrimeTheme.brand),
+            Icon(widget.icon, size: 56, color: PrimeTheme.brand),
             const SizedBox(height: 16),
-            Text('PrimeFind', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+            Text(widget.appName, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            const Text(
-              'Find any PrimeBook by its PrimeID, QR code or label. For school admins and RoboKorda admins: sign in with your dashboard account.',
-              textAlign: TextAlign.center,
-            ),
+            Text('${widget.blurb} For school admins and RoboKorda admins: sign in with your dashboard account.', textAlign: TextAlign.center),
             const SizedBox(height: 32),
             TextField(
               controller: _email,
@@ -93,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 24),
             Text(
-              'After the first sign-in PrimeFind downloads the PrimeBooks you are allowed to see, so searching and scanning work without internet.',
+              'After the first sign-in ${widget.appName} saves what you look after on this phone, so it opens and works without internet.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),

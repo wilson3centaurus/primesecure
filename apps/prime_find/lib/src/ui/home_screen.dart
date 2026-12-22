@@ -6,13 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:prime_core/prime_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../matching.dart';
-import '../models.dart';
 import '../store.dart';
-import 'actions_screen.dart';
 import 'device_screen.dart';
 import 'scan_screen.dart';
-import 'widgets.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.store});
@@ -153,7 +149,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             actions: [
               IconButton(
                 tooltip: 'Actions',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActionsScreen(store: store))),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OutboxScreen(
+                  listenable: store,
+                  entries: () => store.snapshot?.outbox.entries ?? const [],
+                  clock: () => store.clock,
+                  onRefresh: store.sync,
+                ))),
                 icon: Badge(isLabelVisible: store.pendingActions > 0, label: Text('${store.pendingActions}'), child: const Icon(Icons.outbox_outlined)),
               ),
               PopupMenuButton<String>(

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:prime_core/prime_core.dart';
 
-import '../models.dart';
+import '../directory/device_record.dart';
+import '../theme.dart';
 
 String ago(DateTime? t, {DateTime? now}) {
   if (t == null) return 'never';
