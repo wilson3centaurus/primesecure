@@ -22,7 +22,7 @@ class HubStore(private val context: Context) {
             File(context.filesDir,"file-inventory.json").delete()
         }
         if(prefs.getString("selection_binding",null)!=boundEnrollment) {
-            prefs.edit().remove("favorites").remove("pinned_keys").putString("selection_binding",boundEnrollment).commit()
+            prefs.edit().remove("favorites").remove("pinned_keys").remove("todo").putString("selection_binding",boundEnrollment).commit()
         }
       }
     }
@@ -33,7 +33,7 @@ class HubStore(private val context: Context) {
             if(value.optLong("_sync_revision",-1)>=previous.optLong("_sync_revision",-1)) {
                 val edit=prefs.edit().putString("catalog", value.toString())
                 if(previous.optString("student_id")!=value.optString("student_id")) {
-                    edit.remove("favorites").remove("pinned_keys")
+                    edit.remove("favorites").remove("pinned_keys").remove("todo")
                 }
                 edit.commit()
             }
@@ -50,6 +50,10 @@ class HubStore(private val context: Context) {
     var localWallpaper: String?
         get() = prefs.getString("local_wallpaper", null)
         set(value) { prefs.edit().putString("local_wallpaper", value).commit() }
+    /** Home to-do ticks and Show/Hide, for the current student (cleared when the student changes). */
+    var todo: JSONObject
+        get() = TodoState.parse(prefs.getString("todo", null))
+        set(value) { prefs.edit().putString("todo", TodoState.sanitize(value).toString()).commit() }
     fun hidden(key: String) = prefs.getBoolean("hidden:$key", false)
     fun hiddenKeys() = prefs.all.keys.filter { it.startsWith("hidden:") && prefs.getBoolean(it,false) }.map { it.removePrefix("hidden:") }
     fun hide(key: String, value: Boolean) { prefs.edit().putBoolean("hidden:$key", value).commit() }
