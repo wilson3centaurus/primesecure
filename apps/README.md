@@ -82,4 +82,17 @@ Check a build's signer: `java -jar <build-tools>\lib\apksigner.jar verify --prin
 
 Versioned copies (`PrimeAdmin-1.0.0-b1-arm64.apk` ...) stay next to them, and `PrimeAdmin.json` / `PrimeFind.json` give the current version, SHA-256 and links (for an in-app update check later). Publishing a new build replaces the fixed links; phones may see the old file for up to 5 minutes. Phones ask once to allow "Install unknown apps" for WhatsApp or the browser. If the first link says "App not installed", the phone is an older 32-bit one: use the second link.
 
+
+## Updates (OTA) and branding
+
+**Updates.** From 1.0.1 each app checks `<App>.json` in the public bucket when it opens, on resume (at most every 6 hours) and from its menu ("Check for updates"). A newer **build number** (the number after the `+` in pubspec) shows a green banner with *Update* / *Later*; the APK is downloaded from the immutable `versioned_url`, its SHA-256 is checked, and Android asks to install it over the old one (data stays; same signing key required). Offline, nothing shows. Apps older than 1.0.1 have no updater: give those people the link once.
+
+Publish a new version either way:
+- **Dashboard (recommended):** *App updates* in the sidebar (RoboKorda admins only). Pick both APKs from `apps\dist`, the app, version and build fill in from the file name; add a "what's new" line; Publish. The page also lists every version, can **Make current** (point the download links back at an older build) and delete old ones. Uploads go from the browser straight to Storage; the server re-hashes them before it switches the links.
+- **Command line:** `.\apps\publish-android.ps1 -App prime_admin -Notes "What changed"` (same files, same manifests).
+
+Rules: bump `version:` in the app's `pubspec.yaml` (`1.0.2+3`: the build number must go up every release or phones will not offer it); build with `build-android.ps1`; never publish a `-TEST` build. Android never installs an older build over a newer one, so "Make current" only changes what new installs get.
+
+**Branding.** `apps/brand/` holds the PrimeBook and RoboKorda logos and `make-icons.ps1`, which regenerates every app's launcher icon source (`assets/icon/`) and the in-app logos (`prime_core/assets/brand/`). After changing a logo or colour, run it, then `dart run flutter_launcher_icons` inside the app.
+
 **Google Play (later).** A *personal* developer account created after 13 November 2023 must run a closed test with at least 12 testers for 14 days in a row before Google allows production. An *organisation* account (RoboKorda, needs a D-U-N-S number) is the usual way round this rule. Upload the `-Aab` build signed with the key above, and enrol in Play App Signing. PrimeFind and PrimeAdmin are staff tools; they can also stay "internal testing" on Play (up to 100 named testers, no review wait).

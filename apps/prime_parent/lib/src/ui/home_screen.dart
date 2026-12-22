@@ -7,8 +7,9 @@ import 'child_view.dart';
 import 'connect_screen.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.store});
+  const HomeScreen({super.key, required this.store, required this.updater});
   final ParentStore store;
+  final AppUpdater updater;
 
   Future<void> _signOut(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -25,10 +26,17 @@ class HomeScreen extends StatelessWidget {
     if (ok == true) await store.signOut();
   }
 
+  Future<void> _checkUpdates(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await updater.check();
+    if (updater.visible) return;
+    final v = updater.installedVersion;
+    messenger.showSnackBar(SnackBar(content: Text('You have the latest PrimeParent${v == null || v.isEmpty ? '' : ' ($v)'}.')));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final home = store.home;
-    final children = home?.children ?? const <ChildInfo>[];
+    final home = store.home;    final children = home?.children ?? const <ChildInfo>[];
     Widget body;
     if (home == null) {
       body = store.clock.syncing || store.clock.lastSyncedAt == null
@@ -77,9 +85,11 @@ class HomeScreen extends StatelessWidget {
             onSelected: (v) {
               if (v == 'add') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConnectScreen(store: store, addingChild: true)));
               if (v == 'out') _signOut(context);
+              if (v == 'update') _checkUpdates(context);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'add', child: Text('Add another child')),
+              PopupMenuItem(value: 'update', child: Text('Check for updates')),
               PopupMenuItem(value: 'out', child: Text('Sign out')),
             ],
           ),
@@ -87,6 +97,7 @@ class HomeScreen extends StatelessWidget {
       ),
       body: Column(children: [
         SyncBanner(clock: store.clock, pendingActions: store.pendingActions, onRefresh: store.sync),
+        UpdateBanner(updater: updater),
         Expanded(child: body),
       ]),
     );

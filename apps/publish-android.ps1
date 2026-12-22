@@ -21,7 +21,8 @@
   .\apps\build-android.ps1 -App prime_admin; .\apps\publish-android.ps1 -App prime_admin
 #>
 param(
-  [Parameter(Mandatory)] [ValidateSet('prime_find', 'prime_admin', 'prime_parent')] [string] $App
+  [Parameter(Mandatory)] [ValidateSet('prime_find', 'prime_admin', 'prime_parent')] [string] $App,
+  [string] $Notes = ''   # shown in the app's update banner (What's new)
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,6 +36,8 @@ $dist = Join-Path $PSScriptRoot 'dist'
 
 $version = ((Get-Content (Join-Path $PSScriptRoot "$App\pubspec.yaml")) | Where-Object { $_ -match '^version:\s*(\S+)' } | Select-Object -First 1) -replace '^version:\s*', ''
 $base = '{0}-{1}' -f $name, ($version -replace '\+', '-b')
+$shortVersion, $buildNumber = $version -split '\+'
+$buildNumber = [int]$buildNumber
 $files = @(
   @{ abi = 'arm64'; local = Join-Path $dist "$base-arm64.apk"; fixed = "$name.apk" },
   @{ abi = 'arm32'; local = Join-Path $dist "$base-arm32.apk"; fixed = "$name-older-phones.apk" }
@@ -50,7 +53,7 @@ if (Get-ChildItem $dist -Filter "$base-*-TEST.apk" -ErrorAction SilentlyContinue
 
 $public = "$api/storage/v1/object/public/$bucket"
 $json = [ordered]@{
-  app = $name; version = $version; published_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  app = $name; version = $shortVersion; build_number = $buildNumber; notes = $Notes; published_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
   arm64 = [ordered]@{ url = "$public/$($files[0].fixed)"; versioned_url = "$public/$($files[0].versioned)"; sha256 = $files[0].sha }
   arm32 = [ordered]@{ url = "$public/$($files[1].fixed)"; versioned_url = "$public/$($files[1].versioned)"; sha256 = $files[1].sha }
 } | ConvertTo-Json -Depth 4
@@ -60,6 +63,9 @@ try {
   $utf8 = New-Object Text.UTF8Encoding $false
   [IO.File]::WriteAllText((Join-Path $stage "$name.json"), $json, $utf8)
   $jsonSha = (Get-FileHash (Join-Path $stage "$name.json") -Algorithm SHA256).Hash.ToLower()
+  # A copy per version (the dashboard's App updates page lists these and can roll back to them).
+  $tagJson = "$base.json"
+  Copy-Item (Join-Path $stage "$name.json") (Join-Path $stage $tagJson)
 
   # Runs on the server. Arguments: remote dir, then triples of <file> <object name> <sha256> <content type>.
   $remote = @'
@@ -101,6 +107,7 @@ rm -rf "$DIR"
     $list += $f.versioned, $f.fixed, $f.sha, $apk
     $list += $f.versioned, $f.versioned, $f.sha, $apk
   }
+  $list += $tagJson, $tagJson, $jsonSha, 'application/json'
   $list += "$name.json", "$name.json", $jsonSha, 'application/json'
   & ssh.exe @sshArgs $server "bash $dir/publish.sh $dir $($list -join ' ')"
   if ($LASTEXITCODE) { throw 'Publishing failed on the server (see the message above). Nothing was announced.' }

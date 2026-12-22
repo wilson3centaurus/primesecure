@@ -144,6 +144,7 @@ PrimeFind comes first because it is the smallest, it proves the offline sync des
 4. **Parent ↔ child chat:** school admins **can read** the messages. Parents and students are told this in the app.
 5. **Parent location:** last known location **plus "Locate now"** (limited per day, visible on the PrimeBook).
 6. **Distribution:** APKs hosted on our own server for direct download; Google Play as well when the developer account allows it. PrimeFind is built first (`apps/prime_find`).
+7. **Updates (OTA, 22 December 2026):** the apps update themselves from `<App>.json` in the public bucket; RoboKorda admins publish from the dashboard (App updates) or `publish-android.ps1`. See apps/README.md.
 
 ## 10. Privacy (Zimbabwe Cyber and Data Protection Act 2021)
 

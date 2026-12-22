@@ -3,7 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../directory/directory_sync.dart';
 import '../staff.dart';
-import '../theme.dart';
+import 'brand.dart';
 
 /// Email + password sign-in with the dashboard account, for the staff apps
 /// (PrimeFind, PrimeAdmin). Only school admins and RoboKorda admins get in.
@@ -66,11 +66,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
           children: [
-            Icon(widget.icon, size: 56, color: PrimeTheme.brand),
-            const SizedBox(height: 16),
-            Text(widget.appName, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text('${widget.blurb} For school admins and RoboKorda admins: sign in with your dashboard account.', textAlign: TextAlign.center),
+            BrandHeader(appName: widget.appName, blurb: '${widget.blurb} For school admins and RoboKorda admins: sign in with your dashboard account.'),
             const SizedBox(height: 32),
             TextField(
               controller: _email,
@@ -102,6 +98,8 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            const SizedBox(height: 28),
+            const BrandFooter(),
           ],
         ),
       ),

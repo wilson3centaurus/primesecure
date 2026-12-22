@@ -64,14 +64,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final body = ListView(padding: const EdgeInsets.all(24), children: [
       if (!widget.addingChild) ...[
         const SizedBox(height: 24),
-        const Icon(Icons.favorite_rounded, size: 56, color: PrimeTheme.brand),
-        const SizedBox(height: 16),
-        Text('Welcome to PrimeParent', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700), textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Text(
-          "See that your child's PrimeBook is safe, where it last was, and how it is used for learning. We REALLY care, and we know you do too.",
-          style: t.bodyMedium,
-          textAlign: TextAlign.center,
+        const BrandHeader(
+          appName: 'PrimeParent',
+          blurb: "See that your child's PrimeBook is safe, where it last was, and how it is used for learning. We REALLY care, and we know you do too.",
         ),
         const SizedBox(height: 28),
       ],
@@ -114,6 +109,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         style: t.bodySmall,
         textAlign: TextAlign.center,
       ),
+      if (!widget.addingChild) ...[const SizedBox(height: 28), const BrandFooter()],
     ]);
     return Scaffold(
       appBar: widget.addingChild ? AppBar(title: const Text('Add another child')) : null,
