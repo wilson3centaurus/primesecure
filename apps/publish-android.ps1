@@ -96,11 +96,22 @@ rm -rf "$DIR"
   foreach ($f in $files) { Copy-Item $f.local (Join-Path $stage $f.versioned) }
 
   $dir = "/root/primesecure-deployments/prime-apps-$([guid]::NewGuid().ToString('N'))"
-  $sshArgs = @('-i', $sshKey, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes')
+  $sshArgs = @('-i', $sshKey, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=10')
   & ssh.exe @sshArgs $server "install -d -m 700 $dir"
   if ($LASTEXITCODE) { throw 'SSH to the server failed.' }
-  & scp.exe @sshArgs -q (Join-Path $stage '*') "${server}:$dir/"
-  if ($LASTEXITCODE) { throw 'Copying the files to the server failed.' }
+  # The link from this PC is slow and can drop mid-file: send one file at a time and retry each (a file
+  # that arrived whole is skipped on the next try, because the server holds it and we compare sizes).
+  foreach ($file in Get-ChildItem $stage -File) {
+    $sent = $false
+    for ($try = 1; $try -le 4 -and -not $sent; $try++) {
+      $have = (& ssh.exe @sshArgs $server "stat -c %s $dir/$($file.Name) 2>/dev/null || echo 0") | Select-Object -Last 1
+      if ([int64]$have -eq $file.Length) { $sent = $true; break }
+      Write-Host "Sending $($file.Name) ($([math]::Round($file.Length / 1MB, 1)) MB), attempt $try..."
+      & scp.exe @sshArgs -q $file.FullName "${server}:$dir/$($file.Name)"
+      if ($LASTEXITCODE -eq 0) { $sent = $true }
+    }
+    if (-not $sent) { throw "Copying $($file.Name) to the server failed after 4 tries. Nothing was published; run it again." }
+  }
   $apk = 'application/vnd.android.package-archive'
   $list = @()
   foreach ($f in $files) {
