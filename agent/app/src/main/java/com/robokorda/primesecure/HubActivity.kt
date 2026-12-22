@@ -185,7 +185,7 @@ class HubActivity : Activity() {
                     .put("media_view",getSharedPreferences("student-display",MODE_PRIVATE).getString("media_view","grid"))
                     .put("capabilities",JSONObject().put("welcome_flow",true).put("resource_covers",true).put("resource_copy",true).put("media_batch",true).put("delete_personal_media",true).put("resource_requests",true).put("open_approved_apps",true).put("uninstall_optional_apps",true).put("usage_access_setup",true).put("support_photo",true).put("theme_preferences",true).put("communication_inbox",true).put("student_chat",true).put("controlled_downloads",true).put("prime_media",true).put("prime_media_covers",true))
                     .put("download_sites",JSONArray(SchoolWebTools.all.mapNotNull { SchoolWebTools.configured(this@HubActivity,it.id) }.map { tool -> JSONObject().put("id",tool.id).put("title",tool.title).put("url",tool.startUrl).put("allowed",ApprovedWebApps.rules(this@HubActivity).allows(tool.startUrl)) }))
-                    .put("ui_theme",StudentTheme.preference(this@HubActivity))
+                    .put("ui_theme",StudentTheme.preference(this@HubActivity)).put("todo",hub.todo)
                     .put("hidden_keys",JSONArray(hub.hiddenKeys())).put("sync_error",hub.syncError ?: JSONObject.NULL)
                     .put("favorite_keys",JSONArray(hub.favoriteKeys())).put("pinned_keys",JSONArray(hub.pinnedKeys()))
                     .put("setup_progress",SetupProgress(this@HubActivity).snapshot())
@@ -293,6 +293,7 @@ class HubActivity : Activity() {
                         "media_view" -> { val value=a.optString("value");if(value in setOf("grid","list"))getSharedPreferences("student-display",MODE_PRIVATE).edit().putString("media_view",value).apply() }
                         "ui_ready" -> if (!uiConfirmed) { uiConfirmed=true; web.removeCallbacks(uiTimeout); StudentUiUpdates.accept(this@HubActivity) }
                         "refresh" -> refresh()
+                        "todo" -> { hub.todo = JSONObject().put("ticked",a.optJSONArray("ticked") ?: JSONArray()).put("collapsed",a.opt("collapsed")) }
                         "theme" -> {
                             StudentTheme.save(this@HubActivity,a.getString("value"))
                             StudentTheme.applyWindow(this@HubActivity);web.setBackgroundColor(StudentTheme.background(this@HubActivity));refresh()
